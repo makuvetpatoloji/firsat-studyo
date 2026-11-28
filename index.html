@@ -58,9 +58,9 @@
 <main class="studio">
   <section class="editor" id="editor" aria-label="Paylaşım bilgileri">
     <div class="setup" id="setupCard" hidden>
-      <p><strong>İlk kurulum, bir kez:</strong> Ayarlar'dan kendi fotoğrafını ve mağaza logolarını ekle. Görseller Gemini uygulamanda (Plus) oluşturulur; linkten otomatik doldurma için ücretsiz bir Gemini API anahtarı da ekleyebilirsin.</p>
+      <p><strong>İlk kurulum, bir kez:</strong> İstersen Ayarlar'dan mağaza logolarını ekle. Görseller Gemini uygulamanda (Plus) oluşturulur; linkten otomatik doldurma için ücretsiz bir Gemini API anahtarı da ekleyebilirsin.</p>
       <div class="btn-row">
-        <button class="btn primary small" type="button" data-open-settings="me">Ayarları aç</button>
+        <button class="btn primary small" type="button" data-open-settings="stores">Ayarları aç</button>
         <button class="btn small" type="button" id="btnSetupLater">Kapat</button>
       </div>
     </div>
@@ -196,7 +196,7 @@
         <div class="thumbs" id="prodThumbs"></div>
         <input type="file" id="fileProd" accept="image/*" multiple hidden>
       </div>
-      <label class="switch" id="useMeRow"><input type="checkbox" id="fUseMe"><span id="useMeText">Beni görsele koy</span></label>
+      <label class="switch" id="useMeRow"><input type="checkbox" id="fUseMe"><span id="useMeText">Sabit kişiyi kullan</span></label>
       <label class="switch"><input type="checkbox" id="fSearch"><span>Ürün görseli yoksa Gemini webde arasın</span></label>
       <div class="field">
         <span class="label" id="lblMode">Yazılar</span>
@@ -312,8 +312,13 @@
     </section>
 
     <section class="set" id="set-me">
-      <h3>Benim fotoğraflarım</h3>
-      <p class="hint">Yüzünün her görselde aynı kalması için 1–4 net fotoğraf ekle: yüz kameraya dönük, iyi ışık, gözlük yoksa gözlüksüz.</p>
+      <h3>Görseldeki kişi</h3>
+      <p class="hint">Kişiyi Gemini oluşturur; her paylaşımda saç, yaş, gözlük gibi görünüşü değişir ki görseller birbirine benzemesin.</p>
+      <div class="field"><label for="sPersonGender">Kimler görünsün</label>
+        <select id="sPersonGender"><option value="male">Erkek</option><option value="female">Kadın</option><option value="mixed">Karışık</option></select>
+      </div>
+      <h4>Sabit kişi (isteğe bağlı)</h4>
+      <p class="hint">Hep aynı kişi görünsün istersen beğendiğin bir görseldeki kişiyi buraya ekle; Gemini'ye referans olarak gönderilir. Boş bırakırsan her seferinde yeni biri oluşturulur.</p>
       <div class="thumbs" id="personThumbs"></div>
       <input type="file" id="filePerson" accept="image/*" multiple hidden>
       <h4>Stil örneği (isteğe bağlı)</h4>

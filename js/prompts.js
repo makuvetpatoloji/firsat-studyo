@@ -53,13 +53,14 @@ export function buildImagePrompt(o) {
   const R = recipeEnglish(recipe);
   const app = target === 'app';
   const who = hasMe
-    ? (app ? 'The man from my attached portrait photo (that is me)' : 'The man from the character reference photos')
-    : 'A friendly, energetic young man in his twenties with short dark hair';
+    ? (app ? 'The person from the attached reference photo' : 'The person from the character reference photos')
+    : (R.person ? R.person[0].toUpperCase() + R.person.slice(1) : 'A friendly, energetic young man in his twenties with short dark hair');
   const aspect = post.aspect || '1:1';
   const L = [];
   L.push(`Create a photorealistic, high-quality ${ASPECT_WORD[aspect] || 'square'} advertisement photo for a Turkish tech-deals social media channel. Aspect ratio ${aspect}.`);
   L.push('');
   L.push(`SCENE: ${sceneSentence(scene, R, who)}`);
+  if (scene === 'pose' && !hasMe) L.push('PERSON: an original, non-famous person who must not resemble any celebrity or real public figure; photorealistic skin and a natural, friendly expression.');
   if (R.place) L.push(`SETTING: ${R.place}.`);
   if (R.light) L.push(`LIGHTING: ${R.light}.`);
   if (R.palette) L.push(`COLOR PALETTE: ${R.palette} for the background, props and light (keep the product's real colors).`);
@@ -77,8 +78,8 @@ export function buildImagePrompt(o) {
     L.push('Show realistic retail packaging that matches this exact model and brand.');
   }
   if (hasMe) L.push(app
-    ? 'IDENTITY: keep my face, facial features, hairstyle, skin tone and build exactly as in my portrait photo; natural, photorealistic expression.'
-    : 'IDENTITY: the man must be the same person as in the character reference photos — keep his face, facial features, hairstyle, skin tone and build identical; natural, photorealistic expression.');
+    ? 'IDENTITY: keep the face, facial features, hairstyle, skin tone and build exactly as in the attached reference photo; natural, photorealistic expression.'
+    : 'IDENTITY: the person must be the same as in the character reference photos — keep the face, facial features, hairstyle, skin tone and build identical; natural, photorealistic expression.');
   if (hasStyle) L.push('Match only the color grading and finish of the style reference image, not its product, layout or text.');
 
   if (post.mode === 'full') {

@@ -10,7 +10,7 @@ import { Composer, loadFonts, THEMES } from './composer.js';
 import { normalizeImage, blobToBase64, bitmapOf, makeThumb, blobToDataURL, dataURLToBlob, isImageFile } from './img.js';
 import { shareFiles, copyText, copyImage, downloadBlob, canShareFiles } from './share.js';
 
-const APP_VERSION = '1.0.0';
+const APP_VERSION = '1.0.1';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const isTouch = () => matchMedia('(pointer: coarse)').matches;
@@ -75,7 +75,7 @@ function defaultSettings() {
     igLinkLine: '🔗 Ürün Linki Profilimde ve Hikayemde', igKeepLink: false, igBold: false,
     igHashtags: '#teknoyaşam #fırsat #indirim #teknoloji #oyunbilgisayarı',
     amazonTag: '', bannerColor: '#0E1A29', exportType: 'image/jpeg', rotateTheme: false, lastTheme: 'steps',
-    person: [], style: null, setupDismissed: false, backupKey: false, recent: [], stores,
+    person: [], personGender: 'male', style: null, setupDismissed: false, backupKey: false, recent: [], stores,
   };
 }
 function mergeSettings(saved) {
@@ -91,6 +91,7 @@ function mergeSettings(saved) {
   if (!Array.isArray(s.person)) s.person = [];
   if (!Array.isArray(s.recent)) s.recent = [];
   if (!['app', 'api'].includes(s.engine)) s.engine = 'app';
+  if (!['male', 'female', 'mixed'].includes(s.personGender)) s.personGender = 'male';
   return s;
 }
 
@@ -115,7 +116,7 @@ function newPost() {
     pill: '', stock: '', callout: '', badges: true, discBadge: false, oldOnImg: false, mobileStrip: true,
     capWA: null, capIG: null, grounding: null,
   };
-  p.recipe = pickRecipe({ scene: 'auto', kind: 'component', recent: s.recent });
+  p.recipe = pickRecipe({ scene: 'auto', kind: 'component', recent: s.recent, gender: s.personGender });
   p.recipeKind = 'component';
   return p;
 }
@@ -282,7 +283,7 @@ function renderThemeSeg() {
 }
 function ensureRecipe() {
   const p = state.post;
-  if (!p.recipe || !p.recipe.scene) { p.recipe = pickRecipe({ scene: p.scene, kind: kindOf(), recent: state.settings.recent }); p.recipeKind = kindOf(); }
+  if (!p.recipe || !p.recipe.scene) { p.recipe = pickRecipe({ scene: p.scene, kind: kindOf(), recent: state.settings.recent, gender: state.settings.personGender }); p.recipeKind = kindOf(); }
   return p.recipe;
 }
 function renderStyle() {
@@ -293,15 +294,13 @@ function renderStyle() {
   const wrap = $('#styleSelects');
   wrap.replaceChildren();
   for (const dim of dimsFor(r.scene)) {
-    const opts = optionsFor(dim, r.scene, kindOf());
+    const opts = optionsFor(dim, r.scene, kindOf(), state.settings.personGender);
     const sel = el('select', { id: `sty-${dim}`, 'data-dim': dim });
     for (const o of opts) sel.append(new Option(o.tr, o.id));
     sel.value = r[dim] || '';
     wrap.append(el('div', { class: 'field' }, [el('label', { for: `sty-${dim}` }, DIMS[dim].label), sel]));
   }
-  const showMe = r.scene === 'pose';
-  $('#useMeRow').hidden = !showMe;
-  $('#useMeText').textContent = state.settings.person.length ? 'Beni görsele koy' : "Beni görsele koy (Ayarlar'dan fotoğrafını ekle)";
+  $('#useMeRow').hidden = !(r.scene === 'pose' && state.settings.person.length);
 }
 function renderLines() {
   for (const [key, listId] of [['highs', '#linesHigh'], ['coms', '#linesCom']]) {
@@ -435,7 +434,7 @@ function updateSources() {
 }
 function updateSetupCard() {
   const s = state.settings;
-  $('#setupCard').hidden = s.setupDismissed || (s.person.length > 0 && s.apiKey);
+  $('#setupCard').hidden = !!s.setupDismissed;
 }
 
 function syncForm() {
@@ -532,7 +531,7 @@ function maybeAdaptRecipe() {
   if (p.scene !== 'auto' || p.bg || p.recipeTouched || p.awaiting || kind === p.recipeKind) return;
   const keep = { ...p.recipe };
   delete keep.scene; delete keep.pose;
-  p.recipe = pickRecipe({ scene: 'auto', kind, recent: state.settings.recent, keep });
+  p.recipe = pickRecipe({ scene: 'auto', kind, recent: state.settings.recent, keep, gender: state.settings.personGender });
   p.recipeKind = kind;
   renderStyle();
 }
@@ -1095,6 +1094,7 @@ function openSettings(section) {
   fillModelSelects();
   $('#sSize').value = s.imageSize;
   setSeg('#sEngineSeg', s.engine);
+  $('#sPersonGender').value = s.personGender;
   renderPersonThumbs();
   $('#sHeadlines').value = s.headlines.join('\n');
   $('#sIgLink').value = s.igLinkLine;
@@ -1370,7 +1370,7 @@ function bindEvents() {
     if (!b) return;
     const p = state.post;
     p.scene = b.dataset.id;
-    p.recipe = adaptRecipe(p.recipe, p.scene, kindOf(), state.settings.recent);
+    p.recipe = adaptRecipe(p.recipe, p.scene, kindOf(), state.settings.recent, state.settings.personGender);
     p.recipeKind = kindOf();
     renderSceneChips();
     renderStyle();
@@ -1378,7 +1378,7 @@ function bindEvents() {
   });
   $('#btnReroll').addEventListener('click', () => {
     const p = state.post;
-    p.recipe = pickRecipe({ scene: p.scene, kind: kindOf(), recent: [p.recipe, ...state.settings.recent] });
+    p.recipe = pickRecipe({ scene: p.scene, kind: kindOf(), recent: [p.recipe, ...state.settings.recent], gender: state.settings.personGender });
     p.recipeKind = kindOf();
     p.recipeTouched = false;
     renderStyle();
@@ -1493,6 +1493,14 @@ function bindEvents() {
   $('#sImgModel').addEventListener('change', (e) => { state.settings.imageModel = e.target.value; saveSettings(); });
   $('#sTxtModel').addEventListener('change', (e) => { state.settings.textModel = e.target.value; saveSettings(); });
   $('#sSize').addEventListener('change', (e) => { state.settings.imageSize = e.target.value; saveSettings(); });
+  $('#sPersonGender').addEventListener('change', (e) => {
+    const s = state.settings, p = state.post;
+    s.personGender = e.target.value;
+    saveSettings();
+    p.recipe = adaptRecipe(p.recipe, p.scene, kindOf(), s.recent, s.personGender);
+    renderStyle();
+    saveDraft();
+  });
   $('#sHeadlines').addEventListener('input', (e) => { state.settings.headlines = e.target.value.split('\n').map((x) => x.trim()).filter(Boolean); saveSettings(); });
   $('#sIgLink').addEventListener('input', (e) => { state.settings.igLinkLine = e.target.value; saveSettings(); });
   $('#sIgKeepLink').addEventListener('change', (e) => { state.settings.igKeepLink = e.target.checked; saveSettings(); });

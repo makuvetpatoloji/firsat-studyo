@@ -105,23 +105,41 @@ export const DIMS = {
       o('launch', 'Lansman', 'futuristic tech product launch look'),
     ],
   },
+  person: {
+    label: 'Kişi',
+    options: [
+      o('beard', 'Kısa saçlı, sakallı', 'a young man in his mid-twenties with short dark hair and a neatly trimmed beard', { only: ['pose'], g: 'm' }),
+      o('curly', 'Kıvırcık saçlı', 'a young man with curly brown hair, clean-shaven', { only: ['pose'], g: 'm' }),
+      o('glasses', 'Gözlüklü', 'a young man with black-framed glasses and short wavy hair', { only: ['pose'], g: 'm' }),
+      o('bun', 'Uzun saçlı, topuzlu', 'a man in his late twenties with long dark hair tied in a small bun and light stubble', { only: ['pose'], g: 'm' }),
+      o('blond', 'Sarışın', 'a young man with short blond hair and light stubble', { only: ['pose'], g: 'm' }),
+      o('fade', 'Kısa yanlar, ince bıyık', 'a young man with a modern fade haircut and a thin mustache', { only: ['pose'], g: 'm' }),
+      o('salt', 'Kırlaşmış saçlı', 'a man in his late thirties with salt-and-pepper hair and a short beard', { only: ['pose'], g: 'm' }),
+      o('beanie', 'Bereli', 'a young man wearing a plain beanie, with a short dark beard', { only: ['pose'], g: 'm' }),
+      o('ginger', 'Kızıl saçlı', 'a young man with short ginger hair and freckles', { only: ['pose'], g: 'm' }),
+      o('f-long', 'Uzun koyu saçlı kadın', 'a young woman with long dark hair', { only: ['pose'], g: 'f' }),
+      o('f-bob', 'Kısa saçlı kadın', 'a young woman with a short bob haircut', { only: ['pose'], g: 'f' }),
+      o('f-curly', 'Kıvırcık saçlı kadın', 'a young woman with voluminous curly hair', { only: ['pose'], g: 'f' }),
+      o('f-glasses', 'Gözlüklü kadın', 'a young woman with round glasses and a ponytail', { only: ['pose'], g: 'f' }),
+    ],
+  },
   pose: {
     label: 'Poz',
     options: [
       o('both', 'İki elle uzatıyor', 'holds the product box with both hands towards the camera with a big excited smile', { only: ['pose'], size: 'hand' }),
-      o('face', 'Yüzünün yanında', 'holds the box next to his face and points at it with a surprised, open-mouth expression', { only: ['pose'], size: 'hand' }),
-      o('thumb', 'Başparmak yukarı', 'gives a thumbs-up while holding the box in his other hand', { only: ['pose'], size: 'hand' }),
+      o('face', 'Yüzünün yanında', 'holds the box next to their face and points at it with a surprised, open-mouth expression', { only: ['pose'], size: 'hand' }),
+      o('thumb', 'Başparmak yukarı', 'gives a thumbs-up while holding the box in their other hand', { only: ['pose'], size: 'hand' }),
       o('hug', 'Kutuya sarılıyor', 'hugs the box happily and winks', { only: ['pose'], size: 'hand' }),
       o('unbox', 'Kutudan çıkarıyor', 'opens the box and lifts the product out, amazed', { only: ['pose'], size: 'hand' }),
-      o('chair', 'Koltukta keyifli', 'leans back in a gaming chair holding the box on his lap with a confident grin', { only: ['pose'], size: 'hand' }),
-      o('palm', 'Avucunda sunuyor', 'presents the product on his open palm like a showcase, with a calm confident smile', { only: ['pose'], size: 'hand' }),
+      o('chair', 'Koltukta keyifli', 'leans back in a gaming chair holding the box on their lap with a confident grin', { only: ['pose'], size: 'hand' }),
+      o('palm', 'Avucunda sunuyor', 'presents the product on their open palm like a showcase, with a calm confident smile', { only: ['pose'], size: 'hand' }),
       o('raise', 'Havaya kaldırıyor', 'raises the box above shoulder height in a celebratory pose', { only: ['pose'], size: 'hand' }),
       o('lean', 'Kameraya eğiliyor', 'leans towards the camera holding the box low, with a mischievous smile', { only: ['pose'], size: 'hand' }),
       o('point', 'Yanında, gösteriyor', 'sits next to the product on the desk and points at it, excited', { only: ['pose'], size: 'large' }),
       o('arms', 'Kollar kavuşuk', 'stands beside the product with arms crossed and a proud smile', { only: ['pose'], size: 'large' }),
       o('host', 'Elini uzatıp tanıtıyor', 'presents the product with an open hand, like a host introducing it', { only: ['pose'], size: 'large' }),
       o('desk', 'Masaya yaslanmış', 'leans on the desk next to the product, relaxed and smiling at the camera', { only: ['pose'], size: 'large' }),
-      o('wow', 'Şaşkın tepki', 'reacts with a wide-eyed "wow" expression, hands near his cheeks, the product prominent beside him', { only: ['pose'] }),
+      o('wow', 'Şaşkın tepki', 'reacts with a wide-eyed "wow" expression, hands near their cheeks, the product prominent beside them', { only: ['pose'] }),
       o('h-hold', 'Kutuyu uzatıyor', 'two hands hold the retail box towards the camera', { only: ['hands'] }),
       o('h-point', 'Gösteriyor', 'one hand holds the product while the other points at it', { only: ['hands'] }),
       o('h-unbox', 'Kutudan çıkarıyor', 'hands lift the product out of its open box', { only: ['hands'] }),
@@ -146,16 +164,17 @@ export const DIMS = {
 
 export function dimsFor(scene) {
   if (scene === 'studio') return ['light', 'palette', 'camera', 'mood'];
-  if (scene === 'pose') return ['place', 'light', 'palette', 'camera', 'mood', 'pose', 'outfit'];
+  if (scene === 'pose') return ['place', 'light', 'palette', 'camera', 'mood', 'person', 'pose', 'outfit'];
   if (scene === 'hands') return ['place', 'light', 'palette', 'camera', 'mood', 'pose'];
   return ['place', 'light', 'palette', 'camera', 'mood'];
 }
 
-export function optionsFor(dim, scene, kind) {
+export function optionsFor(dim, scene, kind, gender = 'male') {
   const large = kind === 'system' || kind === 'monitor';
   return DIMS[dim].options.filter((x) => {
     if (x.only && !x.only.includes(scene)) return false;
     if (x.not && x.not.includes(scene)) return false;
+    if (dim === 'person' && gender !== 'mixed' && x.g !== (gender === 'female' ? 'f' : 'm')) return false;
     if (dim === 'pose' && scene === 'pose' && x.size && x.size !== (large ? 'large' : 'hand')) return false;
     return true;
   });
@@ -172,11 +191,11 @@ export function pickScene(kind, recent = []) {
 }
 
 // Yeni stil tarifi: son kullanılanları tekrarlamaz; keep ile bazı seçimler korunur
-export function pickRecipe({ scene, kind = 'component', recent = [], keep = {} }) {
+export function pickRecipe({ scene, kind = 'component', recent = [], keep = {}, gender = 'male' }) {
   const eff = scene && scene !== 'auto' ? scene : pickScene(kind, recent);
   const r = { scene: eff };
   for (const dim of dimsFor(eff)) {
-    const opts = optionsFor(dim, eff, kind);
+    const opts = optionsFor(dim, eff, kind, gender);
     if (!opts.length) continue;
     if (keep[dim] && opts.some((x) => x.id === keep[dim])) { r[dim] = keep[dim]; continue; }
     const used = recent.map((x) => x?.[dim]).filter(Boolean);
@@ -189,10 +208,10 @@ export function pickRecipe({ scene, kind = 'component', recent = [], keep = {} }
 }
 
 // Sahne değişince uyumsuz seçimleri yenile, uyumluları koru
-export function adaptRecipe(recipe, scene, kind, recent = []) {
+export function adaptRecipe(recipe, scene, kind, recent = [], gender = 'male') {
   const keep = { ...(recipe || {}) };
   delete keep.scene;
-  return pickRecipe({ scene, kind, recent, keep });
+  return pickRecipe({ scene, kind, recent, keep, gender });
 }
 
 export function recipeSummary(r) {

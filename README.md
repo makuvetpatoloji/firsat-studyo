@@ -18,7 +18,7 @@ Adresi arkadaşına gönder. Arkadaşın kurduktan sonra adresi değiştirme: fa
 
 ## 3. İlk ayarlar (bir kez)
 
-- **Ayarlar → Benim fotoğraflarım:** 1–4 net yüz fotoğrafı. "Kutuyla poz" sahnesinde Gemini'ye otomatik eklenir, yüzün her görselde aynı kalır.
+- **Görseldeki kişi:** Kişiyi Gemini oluşturur; her paylaşımda görünüşü (saç, yaş, gözlük vb.) değişir. Ayarlar'dan erkek, kadın ya da karışık seçebilirsin. Hep aynı kişi görünsün istersen beğendiğin bir görseldeki kişiyi "Sabit kişi" olarak ekle.
 - **Ayarlar → Mağazalar:** İstersen logoları ekle (rozetlerde yazı yerine logo çıkar), Amazon ortaklık etiketini (tag) yaz, diğer mağazalar için destekli link işaretlerini tanımla.
 - **Gemini API anahtarı (isteğe bağlı, ücretsiz):** aistudio.google.com/apikey → anahtar oluştur → Ayarlar → Bağlan. Linkten doldurma, ekran görüntüsünden doldurma, yorum önerisi ve başlık kısaltma bununla çalışır; ücretsiz katman yeterli.
 - **Diğer cihaz:** Ayarlar → Dışa aktar ile yedek dosyasını al, telefonda ya da PC'de İçe aktar.
@@ -34,7 +34,7 @@ Adresi arkadaşına gönder. Arkadaşın kurduktan sonra adresi değiştirme: fa
 ## 5. PC'de günlük kullanım
 
 1. Linki yapıştır (sayfanın herhangi bir yerinde Ctrl+V de çalışır), fiyatları gir.
-2. **Gemini'de oluştur:** istem kopyalanır ve gemini.google.com açılır. İstemi yapıştır, "Referansları indir" ile inen ürün ve yüz fotoğraflarını ekle, gönder.
+2. **Gemini'de oluştur:** istem kopyalanır ve gemini.google.com açılır. İstemi yapıştır, "Referansları indir" ile inen ürün fotoğraflarını ekle, gönder.
 3. Çıkan görsele sağ tık → **Resmi kopyala** → uygulamada **Ctrl+V** (ya da görseli önizlemeye sürükle).
 4. **Görseli kopyala** → WhatsApp Web'de Ctrl+V, ardından **Metni kopyala** → yapıştır.
 
@@ -42,7 +42,7 @@ Kısayol: Ctrl+Enter ana düğmeye basar.
 
 ## 6. Görseller birbirine benzemesin diye
 
-Her yeni paylaşımda uygulama sahneyi (kutuyla poz, eller, sistem vitrini, laptop, masa çekimi, stüdyo), mekânı, ışığı, renkleri, kamera açısını, pozu ve kıyafeti değiştirir; son 12 paylaşımda kullanılanları tekrar seçmez. Sahne "Otomatik" iken ürün türüne göre seçilir (hazır sistemde vitrin, laptopta laptop sahnesi gibi). "Başka stil" yeniden karıştırır, "Stili elle seç" ile tek tek değiştirebilirsin. Alt bandın 3 teması var; Ayarlar → Görünüm'den her paylaşımda değişmesini açabilirsin.
+Her yeni paylaşımda uygulama sahneyi (kutuyla poz, eller, sistem vitrini, laptop, masa çekimi, stüdyo), mekânı, ışığı, renkleri, kamera açısını, kişinin görünüşünü, pozu ve kıyafeti değiştirir; son 12 paylaşımda kullanılanları tekrar seçmez. Sahne "Otomatik" iken ürün türüne göre seçilir (hazır sistemde vitrin, laptopta laptop sahnesi gibi). "Başka stil" yeniden karıştırır, "Stili elle seç" ile tek tek değiştirebilirsin. Alt bandın 3 teması var; Ayarlar → Görünüm'den her paylaşımda değişmesini açabilirsin.
 
 ## 7. Yazıları kim yazsın?
 
