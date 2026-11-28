@@ -10,7 +10,7 @@ import { Composer, loadFonts, THEMES } from './composer.js';
 import { normalizeImage, blobToBase64, bitmapOf, makeThumb, blobToDataURL, dataURLToBlob, isImageFile } from './img.js';
 import { shareFiles, copyText, copyImage, downloadBlob, canShareFiles } from './share.js';
 
-const APP_VERSION = '1.0.1';
+const APP_VERSION = '1.0.2';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const isTouch = () => matchMedia('(pointer: coarse)').matches;
@@ -768,16 +768,19 @@ async function fillFromLink({ quiet = false } = {}) {
       key: s.apiKey, model: s.textModel,
       parts: [{ text: buildExtractPrompt({ url: p.link, hint: p.name, storeName: st?.name }) }],
       tools: p.link ? [{ url_context: {} }, { google_search: {} }] : [{ google_search: {} }],
+      requireUrl: !!p.link && !p.name,
       onStatus: (t) => showFillNote(t, 'busy'),
     });
     const data = G.parseJSONLoose(res.text);
-    if (!data || typeof data !== 'object' || Array.isArray(data)) throw new G.GeminiError('parse', 'Ürün bilgisi okunamadı. Ürün adını yazıp tekrar dene ya da ekran görüntüsünden doldur.');
+    if (!data || typeof data !== 'object' || Array.isArray(data) || data.hata) throw new G.GeminiError('unreadable', 'Gemini bu linki açamadı.');
     applyExtraction(data, 'link');
     if (res.grounding) { p.grounding = res.grounding; updateSources(); }
     return true;
   } catch (e) {
-    showFillNote(e.message, 'err');
-    if (!quiet) showError(e);
+    const help = 'Ürün adını elle yaz ya da ürün sayfasının ekran görüntüsünü al ve "Ekran görüntüsünden doldur"a bas; o yol ücretsiz kotayla çalışır. En kolayı: mağaza uygulamasında Paylaş → Fırsat Stüdyo, ürün adı kendiliğinden gelir.';
+    const msg = ['billing', 'rate', 'unreadable', 'parse'].includes(e?.code) ? `Linkten okunamadı: ${e.code === 'unreadable' || e.code === 'parse' ? 'Gemini bu linki açamadı (mağaza sayfası botlara kapalı olabilir).' : 'Web araması için ücretsiz kota yetmedi.'} ${help}` : e.message;
+    showFillNote(msg, 'err');
+    if (!quiet && ['auth', 'model'].includes(e?.code)) showError(e);
     return false;
   } finally {
     btn.setAttribute('aria-busy', 'false');

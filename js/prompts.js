@@ -122,7 +122,7 @@ export function buildExtractPrompt({ url, hint, storeName, shot }) {
   "taksit": 0,
   "gorunum": "ürünün ve kutusunun görünüşü, İngilizce 1-2 cümle (renkler, fan sayısı, kutu tasarımı)",
   "yorumlar": ["Kanal Üslubunda Kısa Yorum", "Her Kelimenin Baş Harfi Büyük", "En Fazla 45 Karakter"]
-}`, 'Fiyatlar TL cinsinden ondalıksız sayı olsun. Bulamadığın ya da emin olmadığın fiyat ve taksit için null yaz; tahmin etme. "eski_fiyat" yalnızca sayfada üstü çizili ya da liste fiyatı görünüyorsa dolsun.');
+}`, 'Linki açamadıysan ve ürünü doğrulayamadıysan yalnızca {"hata": "okunamadi"} döndür; ürün adı ya da fiyat uydurma.', 'Fiyatlar TL cinsinden ondalıksız sayı olsun. Bulamadığın ya da emin olmadığın fiyat ve taksit için null yaz; tahmin etme. "eski_fiyat" yalnızca sayfada üstü çizili ya da liste fiyatı görünüyorsa dolsun.');
   return L.join('\n');
 }
 

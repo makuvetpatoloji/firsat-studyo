@@ -3,7 +3,9 @@ import { b64ToBlob } from './img.js';
 
 const API = 'https://generativelanguage.googleapis.com';
 export const IMAGE_FALLBACKS = ['gemini-nano-banana-2.1', 'gemini-3.1-flash-image', 'gemini-3-pro-image', 'gemini-2.5-flash-image'];
-export const TEXT_FALLBACKS = ['gemini-flash-latest', 'gemini-2.5-flash'];
+export const TEXT_FALLBACKS = ['gemini-flash-latest', 'gemini-2.5-flash', 'gemini-2.5-flash-lite'];
+// Ücretsiz katmanda web araması yalnızca Gemini 2.x modellerinde var
+const GROUNDED_FALLBACKS = ['gemini-2.5-flash', 'gemini-2.5-flash-lite'];
 
 export class GeminiError extends Error {
   constructor(code, message, info = {}) {
@@ -19,7 +21,7 @@ const sleep = (ms, signal) => new Promise((res, rej) => {
   signal?.addEventListener('abort', () => { clearTimeout(t); rej(new GeminiError('cancelled', 'İşlem iptal edildi.')); }, { once: true });
 });
 
-function toError(status, json, raw) {
+function toError(status, json, raw, kind = 'text') {
   const e = json?.error || {};
   const msg = String(e.message || raw || '').slice(0, 500);
   const low = msg.toLowerCase();
@@ -31,7 +33,9 @@ function toError(status, json, raw) {
   if (status === 404) return new GeminiError('model', 'Model bulunamadı ya da bu işlemi desteklemiyor.', info);
   if (status === 429) {
     if (/limit:\s*0|free[_ ]tier|billing|prepay|credit/.test(low)) {
-      return new GeminiError('billing', 'Bu model için kota yok: Gemini API\'de görsel üretimi ücretsiz katmanda kapalı. AI Studio\'da faturalandırmayı aç ya da görseli Gemini uygulamasında oluştur.', info);
+      return new GeminiError('billing', kind === 'image'
+        ? 'Bu model için kota yok: Gemini API\'de görsel üretimi ücretsiz katmanda kapalı. AI Studio\'da faturalandırmayı aç ya da görseli Gemini uygulamasında oluştur.'
+        : 'Bu model ya da web araması için ücretsiz kota yok.', info);
     }
     return new GeminiError('rate', 'Gemini istek sınırına ulaşıldı. Biraz bekleyip tekrar dene.', info);
   }
@@ -40,7 +44,7 @@ function toError(status, json, raw) {
   return new GeminiError('bad_request', `Gemini isteği kabul etmedi: ${msg || status}`, info);
 }
 
-async function request(path, { key, body, method = 'POST', signal, timeout = 120000 }) {
+async function request(path, { key, body, method = 'POST', signal, timeout = 120000, kind = 'text' }) {
   if (!key) throw new GeminiError('auth', 'Gemini API anahtarı girilmemiş.');
   const ctrl = new AbortController();
   const onAbort = () => ctrl.abort();
@@ -65,7 +69,7 @@ async function request(path, { key, body, method = 'POST', signal, timeout = 120
     const raw = await res.text();
     let json = null;
     try { json = raw ? JSON.parse(raw) : {}; } catch { json = null; }
-    if (!res.ok) throw toError(res.status, json, raw);
+    if (!res.ok) throw toError(res.status, json, raw, kind);
     return json || {};
   } finally {
     clearTimeout(timer);
@@ -239,7 +243,7 @@ async function generateImageWith(model, { key, prompt, refs, aspect, size, searc
     if (seen.has(sig)) continue;
     seen.add(sig);
     try {
-      const json = await withRetry(() => request(`/v1beta/models/${encodeURIComponent(model)}:generateContent`, { key, body, signal, timeout: 240000 }), { onStatus, signal });
+      const json = await withRetry(() => request(`/v1beta/models/${encodeURIComponent(model)}:generateContent`, { key, body, signal, timeout: 240000, kind: 'image' }), { onStatus, signal });
       return { ...parseImage(json), model };
     } catch (e) {
       lastErr = e;
@@ -264,22 +268,43 @@ export async function generateImage(opts) {
 }
 
 // ---------- Metin üretimi (ürün bilgisi, yorum, başlık)
-export async function generateText({ key, model, parts, tools = null, signal, onStatus, timeout = 90000 }) {
-  const chain = [model, ...TEXT_FALLBACKS.filter((m) => m !== model)].filter(Boolean);
+// requireUrl: link okunamadıysa (araç çalışmadıysa) yanıtı kabul etme; model uydurmasın
+export async function generateText({ key, model, parts, tools = null, signal, onStatus, timeout = 90000, requireUrl = false }) {
+  const primary = model || TEXT_FALLBACKS[0];
+  const attempts = [];
+  const add = (m, t) => { if (!attempts.some(([a, b]) => a === m && JSON.stringify(b) === JSON.stringify(t))) attempts.push([m, t]); };
+  if (tools) {
+    add(primary, tools);
+    const urlOnly = tools.filter((t) => t.url_context);
+    if (urlOnly.length && urlOnly.length < tools.length) add(primary, urlOnly);
+    for (const m of GROUNDED_FALLBACKS) add(m, tools);
+    if (urlOnly.length) for (const m of GROUNDED_FALLBACKS) add(m, urlOnly);
+    if (!requireUrl) add(primary, null);
+  } else {
+    add(primary, null);
+    for (const m of TEXT_FALLBACKS) add(m, null);
+  }
   let lastErr;
-  for (let i = 0; i < chain.length; i++) {
-    const m = chain[i];
-    const variants = tools ? [{ contents: [{ role: 'user', parts }], tools }, { contents: [{ role: 'user', parts }] }] : [{ contents: [{ role: 'user', parts }] }];
-    for (let v = 0; v < variants.length; v++) {
-      try {
-        const json = await withRetry(() => request(`/v1beta/models/${encodeURIComponent(m)}:generateContent`, { key, body: variants[v], signal, timeout }), { onStatus, signal });
-        return { ...parseText(json), model: m };
-      } catch (e) {
-        lastErr = e;
-        if (e.code === 'bad_request' && v < variants.length - 1) continue;
-        if (e.code === 'model' && i < chain.length - 1) break;
-        throw e;
+  for (let i = 0; i < attempts.length; i++) {
+    const [m, t] = attempts[i];
+    try {
+      const body = { contents: [{ role: 'user', parts }], ...(t ? { tools: t } : {}) };
+      const json = await withRetry(() => request(`/v1beta/models/${encodeURIComponent(m)}:generateContent`, { key, body, signal, timeout }), { onStatus, signal });
+      const res = parseText(json);
+      if (requireUrl && t?.some((x) => x.url_context)) {
+        const meta = json?.candidates?.[0]?.urlContextMetadata?.urlMetadata || json?.candidates?.[0]?.url_context_metadata?.url_metadata || [];
+        const read = meta.some((u) => /SUCCESS/i.test(u.urlRetrievalStatus || u.url_retrieval_status || ''));
+        const searched = (res.grounding?.links?.length || 0) > 0;
+        if (!read && !searched) { lastErr = new GeminiError('unreadable', 'Gemini bu linki açamadı.'); continue; }
       }
+      return { ...res, model: m };
+    } catch (e) {
+      lastErr = e;
+      if (['billing', 'rate', 'bad_request', 'model', 'noimage', 'server'].includes(e.code) && i < attempts.length - 1) {
+        onStatus?.('Ücretsiz kotaya uygun başka bir yolla deneniyor…');
+        continue;
+      }
+      throw e;
     }
   }
   throw lastErr;
