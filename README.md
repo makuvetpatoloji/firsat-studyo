@@ -40,6 +40,18 @@ Adresi arkadaşına gönder. Arkadaşın kurduktan sonra adresi değiştirme: fa
 
 Kısayol: Ctrl+Enter ana düğmeye basar.
 
+## Link çözücü (kısa linkler için, isteğe bağlı)
+
+amzn.eu, app.hb.biz, sl.n11.com gibi kısa linklerde ürün adı linkte yazmaz. Link çözücü bu linkleri açar ve mağaza sayfasından ürün adını, fiyatı ve ürün fotoğrafını birkaç saniyede okur. Fotoğraf otomatik olarak Gemini'ye giden referanslara eklenir. Tarayıcı başka sitelerin sayfasını kendisi okuyamadığı için bu işi senin Google hesabında ücretsiz çalışan küçük bir Google Apps Script yapar.
+
+Kurulum (bir kez):
+1. Ayarlar → Link çözücü → Kurulum → **Kodu kopyala**, sonra script.new'i aç.
+2. Sayfadaki her şeyi sil, kodu yapıştır, kaydet.
+3. Dağıt → Yeni dağıtım → Web uygulaması · Yürütme: Ben · Erişimi olanlar: Herkes → Dağıt → izin ver.
+4. Çıkan adresi Ayarlar'daki kutuya yapıştır → **Dene**.
+
+Başka cihaza taşımak için **Kurulum linkini kopyala** ve o cihazda aç; çözücü kendiliğinden eklenir. Bazı mağazalar (özellikle Amazon) otomatik okumayı zaman zaman engelleyebilir; o durumda ad linkten ya da Gemini'den gelir.
+
 ## 6. Görseller birbirine benzemesin diye
 
 Her yeni paylaşımda uygulama sahneyi (kutuyla poz, eller, sistem vitrini, laptop, masa çekimi, stüdyo), mekânı, ışığı, renkleri, kamera açısını, kişinin görünüşünü, pozu ve kıyafeti değiştirir; son 12 paylaşımda kullanılanları tekrar seçmez. Sahne "Otomatik" iken ürün türüne göre seçilir (hazır sistemde vitrin, laptopta laptop sahnesi gibi). "Başka stil" yeniden karıştırır, "Stili elle seç" ile tek tek değiştirebilirsin. Alt bandın 3 teması var; Ayarlar → Görünüm'den her paylaşımda değişmesini açabilirsin.

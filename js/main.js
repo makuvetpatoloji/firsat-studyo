@@ -1,16 +1,17 @@
 // Tekno Yaşam — Fırsat Stüdyosu: ana modül
 import { kvGet, kvSet, histPut, histAll, histDel, histPrune, sharedTake } from './db.js';
 import { STORE_ORDER, STORE_DEFAULTS, SUPPORT_DEFAULT, SUPPORT_MOBILE_DEFAULT, detectStore, isGoogleUrl, convertAffiliate, affiliateStatus } from './stores.js';
-import { parsePrice, fmtPrice, discount, LABELS, autoLabel, splitTitle, guessKind, extractUrl, cleanShareText, nameFromUrl, uid, debounce, str, slugify, fmtDate, pillText, trLower } from './format.js';
+import { parsePrice, fmtPrice, discount, LABELS, autoLabel, splitTitle, guessKind, extractUrl, cleanShareText, nameFromUrl, cleanPageTitle, uid, debounce, str, slugify, fmtDate, pillText, trLower } from './format.js';
 import { buildCaption, captionHTML, compareLine } from './caption.js';
 import { SCENES, DIMS, dimsFor, optionsFor, pickRecipe, adaptRecipe, recipeSummary } from './style.js';
 import { buildImagePrompt, buildRefinePrompt, buildExtractPrompt, buildCommentsPrompt, buildTitlesPrompt } from './prompts.js';
 import * as G from './gemini.js';
+import * as R from './resolver.js';
 import { Composer, loadFonts, THEMES } from './composer.js';
 import { normalizeImage, blobToBase64, bitmapOf, makeThumb, blobToDataURL, dataURLToBlob, isImageFile } from './img.js';
 import { shareFiles, copyText, copyImage, downloadBlob, canShareFiles } from './share.js';
 
-const APP_VERSION = '1.1.0';
+const APP_VERSION = '1.2.0';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const isTouch = () => matchMedia('(pointer: coarse)').matches;
@@ -62,7 +63,7 @@ function icon(id) {
 const state = {
   settings: null, post: null, capTab: 'wa', busy: 0, abort: null,
   exportBlob: null, exportTimer: 0, renderVer: 0, installPrompt: null,
-  suggestions: [], emojiFor: null, swReg: null, urls: {}, composer: null, pendingImg: null, fillCtrl: null, fillTask: null,
+  suggestions: [], emojiFor: null, swReg: null, urls: {}, composer: null, pendingImg: null, fillCtrl: null, fillTask: null, resolveCtrl: null, resolverWarned: false,
 };
 
 function defaultSettings() {
@@ -75,6 +76,7 @@ function defaultSettings() {
     igLinkLine: '🔗 Ürün Linki Profilimde ve Hikayemde', igKeepLink: false, igBold: false,
     igHashtags: '#teknoyaşam #fırsat #indirim #teknoloji #oyunbilgisayarı',
     amazonTag: '', bannerColor: '#0E1A29', exportType: 'image/jpeg', rotateTheme: false, lastTheme: 'steps',
+    resolverUrl: '', resolverDraftKey: '',
     person: [], personGender: 'male', style: null, setupDismissed: false, backupKey: false, recent: [], stores,
   };
 }
@@ -107,7 +109,7 @@ function newPost() {
   const s = state.settings;
   const p = {
     id: uid(), createdAt: Date.now(), link: '', storeId: null, name: '', nameSrc: '', category: '', appearance: '',
-    price: null, old: null, market: null, marketType: 'piyasa', taksit: 0, label: 'auto', headline: '',
+    price: null, priceSrc: '', old: null, market: null, marketType: 'piyasa', taksit: 0, label: 'auto', headline: '',
     mobileOnly: false, mobileTouched: false, highs: [], coms: [], t1: '', t2: '', titlesAuto: true,
     scene: 'auto', recipe: null, recipeKind: '', recipeTouched: false,
     mode: 'hybrid', aspect: '1:1', theme: s.rotateTheme ? nextTheme(s.lastTheme) : 'steps',
@@ -516,16 +518,73 @@ function setLink(raw, { silent = false, auto = true } = {}) {
   renderStoreChips();
   updateAff();
   changed();
-  if (url && changedLink && auto && s.apiKey) autoFill();
+  if (url && changedLink && auto && (s.apiKey || s.resolverUrl)) autoFill();
 }
 // Link yapıştırılınca bilgileri arka planda tamamla (kullanıcıyı bekletmez)
+// Çözücü (mağaza sayfasını okur) ve Gemini aynı anda çalışır; hangisi önce gelirse alanlar onunla dolar
 const autoFill = debounce(() => {
-  const p = state.post;
-  if (!p.link || !state.settings.apiKey || p.filledLink === p.link) return;
+  const p = state.post, s = state.settings;
+  if (!p.link) return;
+  if (s.resolverUrl && p.resolvedLink !== p.link) resolveFromLink();
+  if (!s.apiKey || p.filledLink === p.link) return;
   if (state.fillTask && state.fillLink === p.link) return;
   state.fillCtrl?.abort();
   fillFromLink({ quiet: true, auto: true });
-}, 350);
+}, 150);
+
+// ---------- Link çözücü (kısa linki açar, mağaza sayfasından ad, fiyat ve fotoğraf okur)
+async function resolveFromLink() {
+  const p = state.post, s = state.settings;
+  const link = p.link, postId = p.id, t0 = Date.now();
+  state.resolveCtrl?.abort();
+  const ctrl = new AbortController();
+  state.resolveCtrl = ctrl;
+  const stale = () => state.resolveCtrl !== ctrl || state.post.id !== postId || state.post.link !== link;
+  try {
+    const r = await R.resolveLink(s.resolverUrl, link, { signal: ctrl.signal, timeout: 12000 });
+    if (stale()) return;
+    p.resolvedLink = link;
+    const got = applyResolved(r);
+    if (got.length && $('#fillNote').dataset.k !== 'busy') showFillNote(`${got.join(', ')} mağaza sayfasından alındı (${Math.max(1, Math.round((Date.now() - t0) / 1000))} sn). Fiyatı kontrol et.`, 'ok');
+    if (r.image && !r.blocked && !p.prod.length) {
+      const blob = await R.fetchImageVia(s.resolverUrl, r.image, { signal: ctrl.signal });
+      if (!stale() && !state.post.prod.length) await addProductImages([blob], { silent: true });
+    }
+  } catch (e) {
+    if (e?.code === 'cancelled' || stale()) return;
+    console.warn('Link çözücü:', e?.message || e);
+    if (['key', 'access', 'adres', 'network'].includes(e?.code) && !state.resolverWarned) {
+      state.resolverWarned = true;
+      toast(e.message, { kind: 'err', timeout: 9000 });
+    }
+  } finally {
+    if (state.resolveCtrl === ctrl) state.resolveCtrl = null;
+  }
+}
+function applyResolved(r) {
+  const p = state.post, s = state.settings;
+  const got = [];
+  if (!p.storeId && r.url) {
+    const id = detectStore(r.url, s.stores);
+    if (id) { p.storeId = id; if (!p.mobileTouched) p.mobileOnly = !!s.stores[id].mobileOnly; renderStoreChips(); updateAff(); }
+  }
+  const canName = !p.name || ['', 'url', 'ai'].includes(p.nameSrc || '');
+  const title = r.blocked ? '' : cleanPageTitle(r.title);
+  if (canName && title) {
+    p.name = title; p.nameSrc = 'page'; got.push('ad');
+    if (p.titlesAuto) applyAutoTitles(true);
+  } else if (!p.name && r.url) {
+    const n = nameFromUrl(r.url);
+    if (n) { p.name = n; p.nameSrc = 'url'; got.push('ad'); if (p.titlesAuto) applyAutoTitles(true); }
+  }
+  const tryCur = !r.currency || /^(TRY|TL)$/i.test(r.currency);
+  const pr = tryCur && !r.blocked ? parsePrice(r.price) : null;
+  if (pr && (!p.price || p.priceSrc === 'ai')) { p.price = pr; p.priceSrc = 'page'; got.push('fiyat'); }
+  const op = tryCur && !r.blocked ? parsePrice(r.old) : null;
+  if (op && op > (p.price || 0) && !p.old) { p.old = op; got.push('eski fiyat'); }
+  if (got.length) { syncForm(); maybeAdaptRecipe(); changed(); got[0] = got[0].charAt(0).toUpperCase() + got[0].slice(1); }
+  return got;
+}
 async function pasteLink() {
   let t = '';
   try { t = await navigator.clipboard.readText(); } catch {
@@ -769,8 +828,8 @@ function applyExtraction(d, source, { auto = false, ms = 0 } = {}) {
   const trust = source === 'shot';
   const np = num(d.guncel_fiyat), op = num(d.eski_fiyat), tk = num(d.taksit);
   if (np) {
-    if (!p.price || trust) p.price = np;
-    else if (Math.abs(np - p.price) / p.price > 0.01) notes.push(`Sayfada ${fmtPrice(np)} TL görünüyor; senin yazdığın ${fmtPrice(p.price)} TL korundu.`);
+    if (!p.price || trust) { p.price = np; p.priceSrc = trust ? 'shot' : 'ai'; }
+    else if (p.priceSrc === 'user' && Math.abs(np - p.price) / p.price > 0.01) notes.push(`Sayfada ${fmtPrice(np)} TL görünüyor; senin yazdığın ${fmtPrice(p.price)} TL korundu.`);
   }
   if (op && op > (p.price || 0) && (!p.old || trust)) p.old = op;
   if (tk && tk > 1 && tk <= 36 && (!p.taksit || trust)) p.taksit = Math.round(tk);
@@ -1176,12 +1235,47 @@ function openSettings(section) {
   $('#sExport').value = s.exportType;
   $('#sRotateTheme').checked = s.rotateTheme;
   $('#sBackupKey').checked = s.backupKey;
+  $('#sResolver').value = s.resolverUrl;
+  if (!$('#resolverStatus').textContent) setResolverStatus(s.resolverUrl ? 'Kayıtlı. Çalıştığını görmek için Dene\'ye bas.' : '');
   renderStoreSettings();
   setConn(s.apiKey ? (s.modelsAt ? `Bağlı. Modeller ${fmtDate(s.modelsAt)} tarihinde güncellendi.` : 'Anahtar kayıtlı. Modelleri getirmek için Bağlan\'a bas.') : '');
   $('#appInfo').textContent = `Sürüm ${APP_VERSION}. ${isStandalone() ? 'Yüklü uygulama olarak çalışıyor.' : 'Tarayıcıda çalışıyor; üstteki "Uygulamayı yükle" ile kurabilirsin.'}`;
   const dlg = $('#dlgSettings');
   if (!dlg.open) dlg.showModal();
   if (section) requestAnimationFrame(() => $(`#set-${section}`)?.scrollIntoView({ block: 'start' }));
+}
+function setResolverStatus(text, kind = '') {
+  const n = $('#resolverStatus');
+  n.textContent = text;
+  n.dataset.k = kind;
+}
+async function setResolver(raw) {
+  const s = state.settings;
+  const v = String(raw || '').trim();
+  if (!v) { s.resolverUrl = ''; saveSettings(); setResolverStatus('Link çözücü kapalı.'); return; }
+  if (!R.isResolverUrl(v)) { setResolverStatus('Bu bir Apps Script web uygulaması adresi değil. "…/exec" ile biten adresi yapıştır.', 'err'); return; }
+  const url = R.withKey(v, s.resolverDraftKey);
+  $('#sResolver').value = url;
+  setResolverStatus('Deneniyor…', 'busy');
+  const t0 = Date.now();
+  try {
+    await R.pingResolver(url);
+    s.resolverUrl = url; saveSettings(); state.resolverWarned = false;
+    setResolverStatus(`Çalışıyor (${((Date.now() - t0) / 1000).toFixed(1)} sn). Kısa linkler artık açılacak.`, 'ok');
+  } catch (e) {
+    s.resolverUrl = url; saveSettings();
+    setResolverStatus(e.message, 'err');
+  }
+}
+function applyHashConfig() {
+  const h = new URLSearchParams(location.hash.replace(/^#/, ''));
+  const v = h.get('cozucu');
+  if (!v) return;
+  history.replaceState(null, '', location.pathname + location.search);
+  if (!R.isResolverUrl(v)) { toast('Kurulum linki geçersiz.', { kind: 'err' }); return; }
+  state.settings.resolverUrl = v.trim();
+  saveSettings.flush();
+  toast('Link çözücü eklendi. Kısa linkler artık açılacak.', { timeout: 6000 });
 }
 function onSettingsClosed() {
   buildSelectsAfterSettings();
@@ -1237,8 +1331,10 @@ function registerSW() {
       nw?.addEventListener('statechange', () => { if (nw.state === 'installed' && navigator.serviceWorker.controller) onWaiting(nw); });
     });
   }).catch((e) => console.warn('SW', e));
+  // Yalnızca güncellemede yenile; ilk kurulumda sayfayı yenilemek yazılanları ve bildirimleri kaybettirir
+  const hadController = !!navigator.serviceWorker.controller;
   let reloading = false;
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (reloading) return; reloading = true; location.reload(); });
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!hadController || reloading) return; reloading = true; location.reload(); });
 }
 function setupInstall() {
   const btn = $('#btnInstall');
@@ -1290,6 +1386,8 @@ async function applyShared(sh) {
   if (text && !state.post.name) { state.post.name = text; applyAutoTitles(); syncForm(); renderNow(); saveDraft(); }
 }
 async function handleLaunch() {
+  applyHashConfig();
+  window.addEventListener('hashchange', applyHashConfig);
   const q = new URLSearchParams(location.search);
   if (q.has('share')) { try { const sh = await sharedTake(); if (sh) await applyShared(sh); } catch (e) { console.warn(e); } }
   if (q.has('new')) newPostFlow();
@@ -1375,7 +1473,7 @@ function bindEvents() {
   // Fiyat
   const bindPrice = (id, key) => {
     const inp = $(id);
-    inp.addEventListener('input', () => { state.post[key] = parsePrice(inp.value); updateStamp(); updateMarket(); changed(); });
+    inp.addEventListener('input', () => { state.post[key] = parsePrice(inp.value); if (key === 'price') state.post.priceSrc = 'user'; updateStamp(); updateMarket(); changed(); });
     inp.addEventListener('blur', () => { const n = state.post[key]; inp.value = n ? fmtPrice(n) : ''; });
   };
   bindPrice('#fPrice', 'price');
@@ -1565,6 +1663,20 @@ function bindEvents() {
   $('#sImgModel').addEventListener('change', (e) => { state.settings.imageModel = e.target.value; saveSettings(); });
   $('#sTxtModel').addEventListener('change', (e) => { state.settings.textModel = e.target.value; saveSettings(); });
   $('#sSize').addEventListener('change', (e) => { state.settings.imageSize = e.target.value; saveSettings(); });
+  $('#sResolver').addEventListener('change', (e) => setResolver(e.target.value));
+  $('#btnResolverTest').addEventListener('click', () => setResolver($('#sResolver').value));
+  $('#btnResolverCode').addEventListener('click', async () => {
+    const s = state.settings;
+    if (!s.resolverDraftKey) { s.resolverDraftKey = R.newKey(); saveSettings(); }
+    await copyText(R.scriptCode(s.resolverDraftKey));
+    toast('Kod kopyalandı. script.new\'de her şeyi silip yapıştır.', { timeout: 7000 });
+  });
+  $('#btnResolverShare').addEventListener('click', async () => {
+    const s = state.settings;
+    if (!s.resolverUrl) { toast('Önce çözücü adresini ekle.'); return; }
+    await copyText(`${location.origin}${location.pathname}#cozucu=${encodeURIComponent(s.resolverUrl)}`);
+    toast('Kurulum linki kopyalandı. Diğer cihazda açınca çözücü kendiliğinden eklenir.', { timeout: 8000 });
+  });
   $('#sPersonGender').addEventListener('change', (e) => {
     const s = state.settings, p = state.post;
     s.personGender = e.target.value;

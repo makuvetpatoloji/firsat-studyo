@@ -169,6 +169,18 @@ export function nameFromUrl(url, depth = 0) {
   return out.length > 140 ? out.slice(0, 140).replace(/\s\S*$/, '') : out;
 }
 
+// Mağaza sayfası başlığını ürün adına çevirir ("… Fiyatı - Taksit Seçenekleri", ": Amazon.com.tr: Bilgisayar" gibi ekleri atar)
+const STORE_TAIL = /\s*[|:\-–—]\s*(hepsiburada(\.com)?|n11(\.com)?|İncehesap(\.com)?|incehesap(\.com)?|pckolik(\.com)?|gaming\.?gen\.?tr|amazon\.com\.tr)\b.*$/i;
+const GENERIC_TITLE = /^(amazon(\.com)?(\.tr)?|robot check|access denied|just a moment\W*|attention required\W*.*|\d{3}\s.*|sayfa bulunamad.*|hepsiburada|n11|incehesap|İncehesap|pckolik|gaming\.?gen\.?tr|error|hata|ürün bulunamad.*)$/i;
+export function cleanPageTitle(t = '') {
+  let s = String(t || '').replace(/\s+/g, ' ').trim();
+  if (!s) return '';
+  s = s.replace(/^amazon\.com\.tr\s*:\s*/i, '').replace(/\s*:\s*amazon\.com\.tr\b.*$/i, '');
+  s = s.replace(STORE_TAIL, '').replace(/\s+(fiyatı|fiyatları)(\s*[-|,].*|\s+ve\s+.*|\s*)$/i, '').replace(/\s*[|\-–—:]\s*$/, '').trim();
+  if (s.length < 4 || GENERIC_TITLE.test(s)) return '';
+  return s.length > 160 ? s.slice(0, 160).replace(/\s\S*$/, '') : s;
+}
+
 // Görsel başlığı için ürün adını iki satıra böler
 const CATS = ['ekran kartı', 'grafik kartı', 'işlemci', 'anakart', 'bellek', 'ram', 'ssd', 'hdd', 'harddisk', 'güç kaynağı', 'psu', 'kasa', 'sıvı soğutma',
   'işlemci soğutucusu', 'işlemci soğutucu', 'soğutucusu', 'soğutucu', 'oyuncu monitörü', 'gaming monitör', 'monitör', 'oyun bilgisayarı', 'oyuncu bilgisayarı', 'gaming laptop',

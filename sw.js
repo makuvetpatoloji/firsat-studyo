@@ -1,9 +1,9 @@
 /* Fırsat Stüdyosu service worker: çevrimdışı kabuk + Android paylaşım hedefi */
-const VERSION = 'fs-1.1.0';
+const VERSION = 'fs-1.2.0';
 const ASSETS = [
   './', './index.html', './app.css', './manifest.webmanifest',
   './js/main.js', './js/db.js', './js/stores.js', './js/format.js', './js/caption.js', './js/style.js',
-  './js/prompts.js', './js/gemini.js', './js/composer.js', './js/img.js', './js/share.js',
+  './js/prompts.js', './js/gemini.js', './js/resolver.js', './js/composer.js', './js/img.js', './js/share.js',
   './fonts/archivo-latin.woff2', './fonts/archivo-latin-ext.woff2',
   './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/maskable-512.png',
   './icons/apple-touch-icon.png', './icons/favicon-32.png',
