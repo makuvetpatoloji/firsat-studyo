@@ -52,6 +52,8 @@ Kurulum (bir kez):
 
 Apps Script'teki tek satır, asıl kodu (cozucu.js) bu siteden indirip çalıştırır; bu yüzden çözücü güncellenince Apps Script'te bir şey değiştirmek gerekmez. Eski uzun kodu kullanan biri (uygulama "kod eski" der) bir kez **Kodu kopyala** ile tek satırı alıp eskisinin yerine yapıştırmalı, kaydetmeli; Dağıt → Dağıtımları yönet → kalem → Sürüm: Yeni sürüm → Dağıt. Adres değişmez. "Denenecek link" kutusuna bir link yazıp **Dene**'ye basınca linkin nasıl açıldığı adım adım görünür.
 
+Hepsiburada'nın app.hb.biz kısa linkleri sunucudan açılmıyor (otomatik okumaya 403 veriyor). Bu linklerde en hızlı yol: ürün sayfasının ekran görüntüsünü al → Paylaş → Fırsat Stüdyo. Link zaten gelmişse ad, fiyat, eski fiyat ve taksit ekran görüntüsünden dolar (Gemini API anahtarı gerekir, ücretsiz katman yeter).
+
 Başka cihaza taşımak için **Kurulum linkini kopyala** ve o cihazda aç; çözücü kendiliğinden eklenir. Bazı mağazalar (özellikle Amazon) otomatik okumayı zaman zaman engelleyebilir; o durumda ad linkten ya da Gemini'den gelir.
 
 ## 6. Görseller birbirine benzemesin diye

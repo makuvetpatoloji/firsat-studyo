@@ -1,15 +1,20 @@
-// Fırsat Stüdyosu · link çözücü (sürüm 2)
+// Fırsat Stüdyosu · link çözücü (sürüm 3)
 // Bu dosyayı Google Apps Script'teki tek satırlık kod indirip çalıştırır:
 //   function doGet(e) { return eval(UrlFetchApp.fetch('<site>/cozucu.js').getContentText())(e, '<anahtar>'); }
 // Kısa linkleri açar; mağaza sayfasından ürün adı, fiyat ve fotoğraf okur. Güncellemeler buradan kendiliğinden gelir.
 (function (e, ANAHTAR) {
-  var SURUM = 2;
+  var SURUM = 3;
   var UA = {
     masaustu: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
     whatsapp: 'WhatsApp/2.24.6.77 A',
     facebook: 'facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)',
-    mobil: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36'
+    mobil: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
+    googlebot: 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)',
+    twitter: 'Twitterbot/1.0',
+    telegram: 'TelegramBot (like TwitterBot)',
+    slack: 'Slackbot-LinkExpanding 1.0 (+https://api.slack.com/robots)'
   };
+  var TARAYICI = { masaustu: 1, mobil: 1 };
 
   function doGet(e) {
     var p = (e && e.parameter) || {};
@@ -17,7 +22,7 @@
       if (ANAHTAR && p.k !== ANAHTAR) return cikti({ ok: false, surum: SURUM, error: 'anahtar' });
       if (p.ping) return cikti({ ok: true, surum: SURUM });
       if (p.img) return cikti(gorsel(String(p.img)));
-      var sira = String(p.sira || 'masaustu,whatsapp,facebook').split(',');
+      var sira = String(p.sira || 'masaustu,googlebot,whatsapp,facebook,twitter,telegram').split(',');
       return cikti(coz(String(p.url || ''), sira, p.page !== '0'));
     } catch (err) {
       return cikti({ ok: false, surum: SURUM, error: String((err && err.message) || err).slice(0, 300) });
@@ -28,8 +33,24 @@
     return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
   }
 
-  function basliklar(ua) {
-    return { 'User-Agent': ua, 'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8', 'Accept-Language': 'tr-TR,tr;q=0.9,en;q=0.5' };
+  function basliklar(ad) {
+    var h = { 'User-Agent': UA[ad] || ad, 'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8', 'Accept-Language': 'tr-TR,tr;q=0.9,en-US;q=0.8,en;q=0.7' };
+    if (TARAYICI[ad]) {
+      h['Upgrade-Insecure-Requests'] = '1';
+      h['Sec-Fetch-Dest'] = 'document'; h['Sec-Fetch-Mode'] = 'navigate'; h['Sec-Fetch-Site'] = 'none'; h['Sec-Fetch-User'] = '?1';
+      h['sec-ch-ua'] = '"Chromium";v="131", "Not_A Brand";v="24", "Google Chrome";v="131"';
+      h['sec-ch-ua-mobile'] = ad === 'mobil' ? '?1' : '?0';
+      h['sec-ch-ua-platform'] = ad === 'mobil' ? '"Android"' : '"Windows"';
+    }
+    return h;
+  }
+  // Engel sayfasını tanımak için: sunucu adı ve sayfa başlığı
+  function teshis(res, govde) {
+    var sv = basliktan(res, 'server') || '';
+    if (basliktan(res, 'cf-ray')) sv = 'cloudflare';
+    else if (/akamai/i.test(sv) || basliktan(res, 'x-akamai-transformed') || /Reference&#32;#|errors\.edgesuite/i.test(govde)) sv = 'akamai';
+    var t = (govde.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1] || govde.replace(/<[^>]+>/g, ' ');
+    return { sv: String(sv).slice(0, 24), t: cevir(t).replace(/\s+/g, ' ').trim().slice(0, 50) };
   }
 
   function basliktan(res, ad) {
@@ -93,7 +114,9 @@
       try { res = UrlFetchApp.fetch(url, { followRedirects: false, muteHttpExceptions: true, headers: basliklar(ua) }); }
       catch (e) { iz.push({ u: url, s: 0, hata: String((e && e.message) || e).slice(0, 80) }); kod = 0; break; }
       kod = res.getResponseCode();
-      iz.push({ u: url, s: kod });
+      var adim = { u: url, s: kod };
+      if (kod >= 400) { var tt = teshis(res, String(res.getContentText() || '').slice(0, 4000)); adim.sv = tt.sv; adim.t = tt.t; }
+      iz.push(adim);
       var yer = kod >= 300 && kod < 400 ? basliktan(res, 'location') : '';
       if (yer) {
         var sonraki = hedefAdres(yer, url);
@@ -121,10 +144,10 @@
     var hedef = url, engel = false;
     for (var i = 0; i < sira.length && Date.now() < bitis; i++) {
       var ad = sira[i];
-      var r = zincir(hedef, UA[ad] || ad, bitis);
+      var r = zincir(hedef, ad, bitis);
       var linkler = r.html && !urunMu(r.url) ? linkleriBul(r.html) : [];
       if (linkler.length && Date.now() < bitis) {
-        var r2 = zincir(linkler[0], UA[ad] || ad, bitis);
+        var r2 = zincir(linkler[0], ad, bitis);
         r2.iz = r.iz.concat(r2.iz);
         r = r2;
       }

@@ -11,7 +11,7 @@ import { Composer, loadFonts, THEMES } from './composer.js';
 import { normalizeImage, blobToBase64, bitmapOf, makeThumb, blobToDataURL, dataURLToBlob, isImageFile } from './img.js';
 import { shareFiles, copyText, copyImage, downloadBlob, canShareFiles } from './share.js';
 
-const APP_VERSION = '1.2.2';
+const APP_VERSION = '1.2.3';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const isTouch = () => matchMedia('(pointer: coarse)').matches;
@@ -533,9 +533,18 @@ const autoFill = debounce(async () => {
   if (state.resolveTask) await Promise.race([state.resolveTask, new Promise((r) => setTimeout(r, 4000))]);
   const q = state.post;
   if (q.link !== link || q.filledLink === link || (state.fillTask && state.fillLink === link)) return;
+  if (!q.name && closedShortLink(link, q.resolvedLink === link ? q.resolveInfo : null)) { showFillNote(SHOT_HINT(), ''); return; }
   state.fillCtrl?.abort();
   fillFromLink({ quiet: true, auto: true });
 }, 150);
+// Sunucudan açılmayan kısa linkler (Hepsiburada app.hb.biz otomatik okumaya 403 veriyor)
+function closedShortLink(link, info) {
+  if (info && !info.error) return info.status >= 400 && !isProductUrl(info.url);
+  return /^https?:\/\/app\.hb\.biz\//i.test(link);
+}
+const SHOT_HINT = () => state.settings.apiKey
+  ? 'Bu kısa linki otomatik okuyamıyorum. En hızlısı: ürün sayfasının ekran görüntüsünü al → Paylaş → Fırsat Stüdyo; ad, fiyat ve eski fiyat oradan dolar. Ya da adı elle yaz.'
+  : 'Bu kısa linki otomatik okuyamıyorum. Ürün adını yaz ya da mağaza uygulamasından adıyla birlikte paylaş.';
 
 // ---------- Link çözücü (kısa linki açar, mağaza sayfasından ad, fiyat ve fotoğraf okur)
 async function resolveFromLink() {
@@ -557,7 +566,7 @@ async function resolveFromLink() {
       toast('Link çözücü kodun eski. Ayarlar → Link çözücü → Kurulum\'dan yeni (tek satırlık) kodu kopyalayıp Apps Script\'te güncelle.', { kind: 'err', timeout: 10000, action: { label: 'Aç', fn: () => openSettings('resolver') } });
     }
     const got = applyResolved(r);
-    if (!got.length && !state.fillTask) showFillNote(`Link çözücü ürünü okuyamadı (${resolveSummary(p.resolveInfo)}).`, '');
+    if (!got.length && !state.fillTask) showFillNote(closedShortLink(link, p.resolveInfo) && !p.name ? SHOT_HINT() : `Link çözücü ürünü okuyamadı (${resolveSummary(p.resolveInfo)}).`, '');
     const secs = Math.max(1, Math.round((Date.now() - t0) / 1000));
     if (got.length && !state.fillTask) {
       showFillNote(got.length === 1 && got[0].startsWith('Ad (linkten)')
@@ -681,9 +690,11 @@ async function setBg(fileOrBlob, source = 'own') {
   flash();
   saveHistory().catch(() => {});
 }
+const needsName = (p) => !p.name || p.nameSrc === 'url';
 function chooseImageUse(blob) {
   const dlg = $('#dlgImg');
   state.pendingImg = blob;
+  dlg.querySelector('[data-choice="shot"]').hidden = !state.settings.apiKey;
   revokeUrls('choice');
   $('#imgChoicePrev').src = objUrl('choice', blob);
   dlg.showModal();
@@ -1312,11 +1323,12 @@ async function traceResolver(base, link) {
     const r = await R.resolveLink(base, link, { timeout: 25000 });
     const host = (u) => { try { const x = new URL(u); return x.hostname.replace(/^www\./, '') + (x.pathname.length > 1 ? x.pathname.slice(0, 38) + (x.pathname.length > 38 ? '…' : '') : ''); } catch { return String(u).slice(0, 50); } };
     const lines = [`${((Date.now() - t0) / 1000).toFixed(1)} sn · çözücü sürüm ${r.surum || 1}`];
-    for (const d of r.denemeler || []) lines.push(`${d.ua}: ${(d.iz || []).map((x) => `${x.s || '×'}${x.hata ? ` ${x.hata}` : ''}`).join(' → ')} · ${host(d.url)}${d.ad ? ' · ad ✓' : ''}${d.fiyat ? ' · fiyat ✓' : ''}`);
+    for (const d of r.denemeler || []) lines.push(`${d.ua}: ${(d.iz || []).map((x) => `${x.s || '×'}${x.sv ? ` [${x.sv}${x.t ? `: ${x.t}` : ''}]` : x.t ? ` [${x.t}]` : ''}${x.hata ? ` ${x.hata}` : ''}`).join(' → ')} · ${host(d.url)}${d.ad ? ' · ad ✓' : ''}${d.fiyat ? ' · fiyat ✓' : ''}`);
     if (!r.denemeler) lines.push(`son adres: ${host(r.url)} (${r.status || '?'})`);
     const name = (r.urun || isProductUrl(r.url)) && !r.blocked ? cleanPageTitle(r.title) : '';
     lines.push(`Ad: ${name || (isProductUrl(r.url) ? `${nameFromUrl(r.url) || '-'} (linkten)` : '-')}`);
     lines.push(`Fiyat: ${parsePrice(r.price) ? `${fmtPrice(parsePrice(r.price))} TL` : '-'} · Fotoğraf: ${r.image ? 'var' : 'yok'}${r.blocked ? ' · mağaza engelledi' : ''}`);
+    if (state.post.sharedText) lines.push(`Son paylaşım metni: ${state.post.sharedText}`);
     box.textContent = lines.join('\n');
   } catch (e) {
     box.textContent = `Hata: ${e.message}`;
@@ -1415,6 +1427,7 @@ async function applyShared(sh) {
     if (hasContent()) state.post = newPost();
     state.suggestions = [];
     const hint = cleanShareText([sh.title, sh.text].filter(Boolean).join(' '), rawUrl);
+    state.post.sharedText = [sh.title, sh.text].filter(Boolean).join(' | ').replace(/\s+/g, ' ').slice(0, 200);
     syncForm();
     setLink(url, { silent: true });
     if (hint) { state.post.name = hint; state.post.nameSrc = 'share'; applyAutoTitles(true); }
@@ -1434,6 +1447,10 @@ async function applyShared(sh) {
     if (p.awaiting && Date.now() - p.awaiting < AWAIT_MS) {
       await setBg(files[0], 'gemini');
       toast('Gemini görseli eklendi; yazılar ve fiyat basıldı.');
+    } else if (p.link && needsName(p) && state.settings.apiKey) {
+      // Link okunamamıştı: bu, ürün sayfasının ekran görüntüsü; ad ve fiyatı ondan oku
+      showPane('edit');
+      await fillFromShot(files[0]);
     } else chooseImageUse(files[0]);
     return;
   }
@@ -1826,6 +1843,7 @@ function bindEvents() {
     if (!blob) return;
     if (b.dataset.choice === 'bg') { await setBg(blob, state.post.awaiting ? 'gemini' : 'own'); toast('Arka plan eklendi.'); }
     else if (b.dataset.choice === 'prod') addProductImages([blob]);
+    else if (b.dataset.choice === 'shot') { showPane('edit'); fillFromShot(blob); }
   });
 
   // Yapıştır ve sürükle-bırak
