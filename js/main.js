@@ -1,7 +1,7 @@
 // Tekno Yaşam — Fırsat Stüdyosu: ana modül
 import { kvGet, kvSet, histPut, histAll, histDel, histPrune, sharedTake } from './db.js';
 import { STORE_ORDER, STORE_DEFAULTS, SUPPORT_DEFAULT, SUPPORT_MOBILE_DEFAULT, detectStore, isGoogleUrl, convertAffiliate, affiliateStatus } from './stores.js';
-import { parsePrice, fmtPrice, discount, LABELS, autoLabel, splitTitle, guessKind, extractUrl, cleanShareText, uid, debounce, str, slugify, fmtDate, pillText, trLower } from './format.js';
+import { parsePrice, fmtPrice, discount, LABELS, autoLabel, splitTitle, guessKind, extractUrl, cleanShareText, nameFromUrl, uid, debounce, str, slugify, fmtDate, pillText, trLower } from './format.js';
 import { buildCaption, captionHTML, compareLine } from './caption.js';
 import { SCENES, DIMS, dimsFor, optionsFor, pickRecipe, adaptRecipe, recipeSummary } from './style.js';
 import { buildImagePrompt, buildRefinePrompt, buildExtractPrompt, buildCommentsPrompt, buildTitlesPrompt } from './prompts.js';
@@ -10,7 +10,7 @@ import { Composer, loadFonts, THEMES } from './composer.js';
 import { normalizeImage, blobToBase64, bitmapOf, makeThumb, blobToDataURL, dataURLToBlob, isImageFile } from './img.js';
 import { shareFiles, copyText, copyImage, downloadBlob, canShareFiles } from './share.js';
 
-const APP_VERSION = '1.0.2';
+const APP_VERSION = '1.1.0';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const isTouch = () => matchMedia('(pointer: coarse)').matches;
@@ -62,7 +62,7 @@ function icon(id) {
 const state = {
   settings: null, post: null, capTab: 'wa', busy: 0, abort: null,
   exportBlob: null, exportTimer: 0, renderVer: 0, installPrompt: null,
-  suggestions: [], emojiFor: null, swReg: null, urls: {}, composer: null, pendingImg: null,
+  suggestions: [], emojiFor: null, swReg: null, urls: {}, composer: null, pendingImg: null, fillCtrl: null, fillTask: null,
 };
 
 function defaultSettings() {
@@ -106,7 +106,7 @@ function nextTheme(last) {
 function newPost() {
   const s = state.settings;
   const p = {
-    id: uid(), createdAt: Date.now(), link: '', storeId: null, name: '', category: '', appearance: '',
+    id: uid(), createdAt: Date.now(), link: '', storeId: null, name: '', nameSrc: '', category: '', appearance: '',
     price: null, old: null, market: null, marketType: 'piyasa', taksit: 0, label: 'auto', headline: '',
     mobileOnly: false, mobileTouched: false, highs: [], coms: [], t1: '', t2: '', titlesAuto: true,
     scene: 'auto', recipe: null, recipeKind: '', recipeTouched: false,
@@ -441,9 +441,14 @@ function syncForm() {
   const p = state.post;
   $('#fLink').value = p.link;
   $('#fName').value = p.name;
-  $('#fPrice').value = p.price ? fmtPrice(p.price) : '';
-  $('#fOld').value = p.old ? fmtPrice(p.old) : '';
-  $('#fMarket').value = p.market ? fmtPrice(p.market) : '';
+  const priceVal = (sel, n) => {
+    const el = $(sel);
+    if (el === document.activeElement && (parsePrice(el.value) || null) === (n || null)) return;
+    el.value = n ? fmtPrice(n) : '';
+  };
+  priceVal('#fPrice', p.price);
+  priceVal('#fOld', p.old);
+  priceVal('#fMarket', p.market);
   const ts = TAKSITS.includes(+p.taksit) ? TAKSITS : [...TAKSITS, +p.taksit].sort((a, b) => a - b);
   fillSelect($('#fTaksit'), ts.map((n) => [n, n ? `${n} taksit` : 'Yok']), p.taksit || 0);
   fillSelect($('#fLabel'), [['auto', 'Otomatik'], ...LABELS.map((l) => [l, l])], p.label || 'auto');
@@ -482,10 +487,17 @@ function syncForm() {
 }
 
 // ---------- Link ve mağaza
-function setLink(raw, { silent = false } = {}) {
+function setLink(raw, { silent = false, auto = true } = {}) {
   const p = state.post, s = state.settings;
   const url = String(raw || '').trim();
+  const changedLink = url !== p.autoLink;
+  p.autoLink = url;
   p.link = url;
+  // Ad yoksa ya da önceki linkten geldiyse linkin kendisinden anında çıkar (ağ yok)
+  if (url && changedLink && (!p.name || p.nameSrc === 'url' || p.nameSrc === 'ai')) {
+    const n = nameFromUrl(url);
+    if (n) { p.name = n; p.nameSrc = 'url'; $('#fName').value = n; applyAutoTitles(true); maybeAdaptRecipe(); }
+  }
   const id = url ? detectStore(url, s.stores) : null;
   if (id && id !== p.storeId) {
     p.storeId = id;
@@ -504,7 +516,16 @@ function setLink(raw, { silent = false } = {}) {
   renderStoreChips();
   updateAff();
   changed();
+  if (url && changedLink && auto && s.apiKey) autoFill();
 }
+// Link yapıştırılınca bilgileri arka planda tamamla (kullanıcıyı bekletmez)
+const autoFill = debounce(() => {
+  const p = state.post;
+  if (!p.link || !state.settings.apiKey || p.filledLink === p.link) return;
+  if (state.fillTask && state.fillLink === p.link) return;
+  state.fillCtrl?.abort();
+  fillFromLink({ quiet: true, auto: true });
+}, 350);
 async function pasteLink() {
   let t = '';
   try { t = await navigator.clipboard.readText(); } catch {
@@ -516,7 +537,7 @@ async function pasteLink() {
   if (!url) { toast('Panoda link yok.'); return; }
   setLink(url);
   const hint = cleanShareText(t, url);
-  if (hint && !state.post.name) { state.post.name = hint; applyAutoTitles(); $('#fName').value = hint; changed(); }
+  if (hint && (!state.post.name || state.post.nameSrc === 'url')) { state.post.name = hint; state.post.nameSrc = 'share'; applyAutoTitles(true); $('#fName').value = hint; changed(); }
 }
 function applyAutoTitles(force = false) {
   const p = state.post;
@@ -705,7 +726,7 @@ async function prepareApi() {
   if (state.busy) return;
   busy(1);
   try {
-    if (s.apiKey && p.link && (!p.name || !p.price)) { showGen('Ürün bilgileri okunuyor…'); await fillFromLink({ quiet: true }); }
+    if (s.apiKey && p.link && p.filledLink !== p.link && (!p.name || p.nameSrc === 'url' || !p.price || state.fillTask)) { showGen('Ürün bilgileri okunuyor…', true); await fillFromLink({ quiet: true }); }
     if (!p.name && !p.t1) { toast('Ürün adı bulunamadı. Adı yazıp tekrar dene.', { kind: 'err' }); showPane('edit'); $('#fName').focus(); return; }
     if (!p.t1 && !p.t2) applyAutoTitles(true);
     if (s.apiKey && (!p.bg || (p.bgSource === 'ai' && p.bgSig !== imageSig(p)))) await generateImageApi({ nested: true });
@@ -729,17 +750,22 @@ function showFillNote(text, kind = '') {
   n.dataset.k = kind;
   n.textContent = text || '';
 }
-function applyExtraction(d, source) {
+function applyExtraction(d, source, { auto = false, ms = 0 } = {}) {
   const p = state.post;
   const notes = [];
   const num = (v) => { const n = typeof v === 'number' ? v : parsePrice(v); return n && n > 0 ? n : null; };
   const name = str(d.urun_adi);
-  if (name) p.name = name;
+  if (name && (!auto || !p.name || ['url', 'ai', ''].includes(p.nameSrc || ''))) {
+    const was = p.name;
+    p.name = name; p.nameSrc = 'ai';
+    if (p.titlesAuto && was !== name) applyAutoTitles(true);
+  }
   const cat = str(d.kategori);
   if (cat) p.category = cat;
   const t1 = str(d.gorsel_baslik_1), t2 = str(d.gorsel_baslik_2);
-  if ((t1 || t2) && (p.titlesAuto || (!p.t1 && !p.t2))) { p.t1 = t1 || p.t1; p.t2 = t2 || p.t2; p.titlesAuto = false; }
-  else if (name && p.titlesAuto) applyAutoTitles(true);
+  const keepTitles = auto && p.nameSrc === 'user'; // kendi yazdığı ada göre bölünmüş başlıkları koru
+  if ((t1 || t2) && !keepTitles && (p.titlesAuto || (!p.t1 && !p.t2))) { p.t1 = t1 || p.t1; p.t2 = t2 || p.t2; p.titlesAuto = false; }
+  else if (name && p.titlesAuto && !keepTitles) applyAutoTitles(true);
   const trust = source === 'shot';
   const np = num(d.guncel_fiyat), op = num(d.eski_fiyat), tk = num(d.taksit);
   if (np) {
@@ -754,36 +780,70 @@ function applyExtraction(d, source) {
   syncForm();
   maybeAdaptRecipe();
   changed();
-  showFillNote([source === 'shot' ? 'Bilgiler ekran görüntüsünden dolduruldu.' : 'Bilgiler linkten dolduruldu.', 'Fiyatları kontrol et.', ...notes].join(' '), 'ok');
+  const took = ms ? ` (${Math.max(1, Math.round(ms / 1000))} sn)` : '';
+  showFillNote([`${source === 'shot' ? 'Bilgiler ekran görüntüsünden dolduruldu' : 'Bilgiler linkten dolduruldu'}${took}.`, 'Fiyatları kontrol et.', ...notes].join(' '), 'ok');
 }
-async function fillFromLink({ quiet = false } = {}) {
+const extractAccept = (res) => {
+  const d = G.parseJSONLoose(res.text);
+  return d && typeof d === 'object' && !Array.isArray(d) && !d.hata && (str(d.urun_adi) || d.guncel_fiyat) ? d : null;
+};
+function fillFromLink(opts) {
+  if (state.fillTask && state.fillLink === state.post.link) return state.fillTask;
+  state.fillCtrl?.abort();
+  const task = runFillFromLink(opts).finally(() => { if (state.fillTask === task) { state.fillTask = null; state.fillLink = ''; } });
+  state.fillTask = task;
+  state.fillLink = state.post.link;
+  return task;
+}
+async function runFillFromLink({ quiet = false, auto = false } = {}) {
   const p = state.post, s = state.settings, st = curStore();
   if (!s.apiKey) { needKey('Linkten doldurmak için ücretsiz Gemini API anahtarı ekle.'); return false; }
   if (!p.link && !p.name) { toast('Önce linki yapıştır.'); $('#fLink').focus(); return false; }
   const btn = $('#btnFillLink');
-  btn.setAttribute('aria-busy', 'true');
-  showFillNote('Gemini linki okuyor…', 'busy');
+  const ctrl = new AbortController();
+  const t0 = Date.now();
+  const postId = p.id, link = p.link;
+  const stale = () => state.fillCtrl !== ctrl || state.post.id !== postId || state.post.link !== link;
+  state.fillCtrl = ctrl;
+  btn.dataset.cancel = '1';
+  btn.querySelector('span').textContent = 'Vazgeç';
+  showFillNote(auto ? 'Gemini ürün bilgilerini getiriyor… İstersen bu sırada fiyatı yaz.' : 'Gemini ürün bilgilerini getiriyor…', 'busy');
+  const status = (t) => { showFillNote(t, 'busy'); if (!$('#genStatus').hidden) $('#genText').textContent = t; };
   try {
     const res = await G.generateText({
-      key: s.apiKey, model: s.textModel,
+      key: s.apiKey, model: s.textModel, signal: ctrl.signal, budget: 14000, timeout: 12000, parallel: 3,
       parts: [{ text: buildExtractPrompt({ url: p.link, hint: p.name, storeName: st?.name }) }],
       tools: p.link ? [{ url_context: {} }, { google_search: {} }] : [{ google_search: {} }],
-      requireUrl: !!p.link && !p.name,
-      onStatus: (t) => showFillNote(t, 'busy'),
+      requireUrl: !!p.link && (!p.name || p.nameSrc === 'url'),
+      accept: extractAccept,
+      onStatus: status,
     });
-    const data = G.parseJSONLoose(res.text);
-    if (!data || typeof data !== 'object' || Array.isArray(data) || data.hata) throw new G.GeminiError('unreadable', 'Gemini bu linki açamadı.');
-    applyExtraction(data, 'link');
+    if (stale()) return false; // bu arada link ya da paylaşım değişti
+    p.filledLink = link;
+    applyExtraction(res.data, 'link', { auto, ms: Date.now() - t0 });
     if (res.grounding) { p.grounding = res.grounding; updateSources(); }
     return true;
   } catch (e) {
-    const help = 'Ürün adını elle yaz ya da ürün sayfasının ekran görüntüsünü al ve "Ekran görüntüsünden doldur"a bas; o yol ücretsiz kotayla çalışır. En kolayı: mağaza uygulamasında Paylaş → Fırsat Stüdyo, ürün adı kendiliğinden gelir.';
-    const msg = ['billing', 'rate', 'unreadable', 'parse'].includes(e?.code) ? `Linkten okunamadı: ${e.code === 'unreadable' || e.code === 'parse' ? 'Gemini bu linki açamadı (mağaza sayfası botlara kapalı olabilir).' : 'Web araması için ücretsiz kota yetmedi.'} ${help}` : e.message;
-    showFillNote(msg, 'err');
+    if (stale()) return false;
+    const code = e?.code;
+    if (code === 'cancelled') { showFillNote('Vazgeçildi.', ''); return false; }
+    const why = ['unreadable', 'parse'].includes(code) ? 'Gemini bu sayfayı okuyamadı (mağaza otomatik okumaya kapalı olabilir).'
+      : ['billing', 'rate'].includes(code) ? "Gemini'nin ücretsiz kotası şu an dolu."
+        : code === 'timeout' ? `Gemini ${Math.round((Date.now() - t0) / 1000)} sn içinde yanıt vermedi.` : e.message;
+    if (p.nameSrc === 'url' || p.nameSrc === 'share') {
+      // Ad zaten var: hata gibi değil, bilgi notu gibi göster
+      showFillNote(`${why} Ürün adı ${p.nameSrc === 'url' ? 'linkten' : 'paylaşımdan'} alındı; fiyatı yazıp devam edebilirsin.`, '');
+    } else {
+      showFillNote(`${why} Ürün adını elle yaz ya da ürün sayfasının ekran görüntüsüyle "Ekran görüntüsünden doldur"u kullan. En kolayı: mağaza uygulamasında Paylaş → Fırsat Stüdyo, ad kendiliğinden gelir.`, 'err');
+    }
     if (!quiet && ['auth', 'model'].includes(e?.code)) showError(e);
     return false;
   } finally {
-    btn.setAttribute('aria-busy', 'false');
+    if (state.fillCtrl === ctrl) {
+      state.fillCtrl = null;
+      delete btn.dataset.cancel;
+      btn.querySelector('span').textContent = 'Linkten doldur';
+    }
   }
 }
 async function fillFromShot(file) {
@@ -791,20 +851,21 @@ async function fillFromShot(file) {
   if (!s.apiKey) { needKey('Ekran görüntüsünden doldurmak için ücretsiz Gemini API anahtarı ekle.'); return; }
   const btn = $('#btnFillShot');
   btn.setAttribute('aria-busy', 'true');
+  const t0 = Date.now();
   showFillNote('Gemini ekran görüntüsünü okuyor…', 'busy');
   try {
     const img = await toInline(file);
     const res = await G.generateText({
       key: s.apiKey, model: s.textModel,
       parts: [{ text: buildExtractPrompt({ shot: true, url: p.link, hint: p.name, storeName: st?.name }) }, { inline_data: { mime_type: img.mime, data: img.b64 } }],
+      budget: 25000, timeout: 20000, parallel: 2,
+      accept: (r) => { const d = G.parseJSONLoose(r.text); return d && typeof d === 'object' && !Array.isArray(d) && !d.hata ? d : null; },
       onStatus: (t) => showFillNote(t, 'busy'),
     });
-    const data = G.parseJSONLoose(res.text);
-    if (!data || typeof data !== 'object' || Array.isArray(data)) throw new G.GeminiError('parse', 'Ekran görüntüsünden bilgi okunamadı. Ürün adı ve fiyatın göründüğü bir görüntü dene.');
-    applyExtraction(data, 'shot');
+    applyExtraction(res.data, 'shot', { ms: Date.now() - t0 });
   } catch (e) {
-    showFillNote(e.message, 'err');
-    showError(e);
+    showFillNote(e?.code === 'unreadable' ? 'Ekran görüntüsünden bilgi okunamadı. Ürün adı ve fiyatın göründüğü bir görüntü dene.' : e.message, 'err');
+    if (e?.code !== 'unreadable') showError(e);
   } finally {
     btn.setAttribute('aria-busy', 'false');
   }
@@ -816,9 +877,12 @@ async function suggestComments() {
   const btn = $('#btnSuggest');
   btn.setAttribute('aria-busy', 'true');
   try {
-    const res = await G.generateText({ key: s.apiKey, model: s.textModel, parts: [{ text: buildCommentsPrompt({ post: p, storeName: curStore()?.name, pct: discount(p.price, p.old) }) }] });
-    const arr = G.parseJSONLoose(res.text);
-    state.suggestions = Array.isArray(arr) ? arr.map(str).filter(Boolean).slice(0, 6) : [];
+    const res = await G.generateText({
+      key: s.apiKey, model: s.textModel, budget: 15000, timeout: 12000, parallel: 2,
+      parts: [{ text: buildCommentsPrompt({ post: p, storeName: curStore()?.name, pct: discount(p.price, p.old) }) }],
+      accept: (r) => { const a = G.parseJSONLoose(r.text); return Array.isArray(a) && a.some((x) => str(x)) ? a : null; },
+    });
+    state.suggestions = res.data.map(str).filter(Boolean).slice(0, 6);
     renderSuggestions();
     if (!state.suggestions.length) toast('Öneri alınamadı, tekrar dene.');
   } catch (e) { showError(e); } finally { btn.setAttribute('aria-busy', 'false'); }
@@ -830,8 +894,12 @@ async function aiTitles() {
   const btn = $('#btnTitles');
   btn.setAttribute('aria-busy', 'true');
   try {
-    const res = await G.generateText({ key: s.apiKey, model: s.textModel, parts: [{ text: buildTitlesPrompt(p.name) }] });
-    const d = G.parseJSONLoose(res.text) || {};
+    const res = await G.generateText({
+      key: s.apiKey, model: s.textModel, budget: 15000, timeout: 12000, parallel: 2,
+      parts: [{ text: buildTitlesPrompt(p.name) }],
+      accept: (r) => { const o = G.parseJSONLoose(r.text); return o && (str(o.gorsel_baslik_1) || str(o.gorsel_baslik_2)) ? o : null; },
+    });
+    const d = res.data || {};
     const a = str(d.gorsel_baslik_1), b = str(d.gorsel_baslik_2);
     if (!a && !b) throw new G.GeminiError('parse', 'Başlık üretilemedi, tekrar dene.');
     p.t1 = a || p.t1; p.t2 = b || p.t2; p.titlesAuto = false;
@@ -1198,7 +1266,7 @@ async function applyShared(sh) {
     const hint = cleanShareText([sh.title, sh.text].filter(Boolean).join(' '), rawUrl);
     syncForm();
     setLink(url, { silent: true });
-    if (hint) { state.post.name = hint; applyAutoTitles(true); }
+    if (hint) { state.post.name = hint; state.post.nameSrc = 'share'; applyAutoTitles(true); }
     if (files.length) await addProductImages(files, { silent: true });
     syncForm();
     maybeAdaptRecipe();
@@ -1292,11 +1360,12 @@ function bindEvents() {
   });
   $('#fName').addEventListener('input', (e) => {
     state.post.name = e.target.value;
+    state.post.nameSrc = e.target.value.trim() ? 'user' : '';
     applyAutoTitles();
     adaptSoon();
     changed();
   });
-  $('#btnFillLink').addEventListener('click', () => fillFromLink());
+  $('#btnFillLink').addEventListener('click', () => { if (state.fillCtrl) { state.fillCtrl.abort(); return; } fillFromLink(); });
   $('#btnFillShot').addEventListener('click', () => {
     if (!state.settings.apiKey) { needKey('Ekran görüntüsünden doldurmak için ücretsiz Gemini API anahtarı ekle.'); return; }
     $('#fileShot').click();
@@ -1432,7 +1501,7 @@ function bindEvents() {
   $('#btnRefs').addEventListener('click', downloadRefs);
 
   // Önizleme
-  $('#btnCancel').addEventListener('click', () => state.abort?.abort());
+  $('#btnCancel').addEventListener('click', () => { state.abort?.abort(); state.fillCtrl?.abort(); });
   $('#btnRefine').addEventListener('click', () => { const v = $('#fRefine').value.trim(); if (!v) { $('#fRefine').focus(); return; } generateImageApi({ refine: v }).then((ok) => { if (ok) $('#fRefine').value = ''; }); });
   $('#fRefine').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('#btnRefine').click(); } });
   $('#btnUndoBg').addEventListener('click', () => {
@@ -1609,7 +1678,7 @@ function bindEvents() {
       e.preventDefault();
       setLink(url);
       const hint = cleanShareText(t, url);
-      if (hint && !state.post.name) { state.post.name = hint; $('#fName').value = hint; applyAutoTitles(); changed(); }
+      if (hint && (!state.post.name || state.post.nameSrc === 'url')) { state.post.name = hint; state.post.nameSrc = 'share'; $('#fName').value = hint; applyAutoTitles(true); changed(); }
     }
   });
   document.addEventListener('dragover', (e) => { if ([...(e.dataTransfer?.types || [])].includes('Files')) e.preventDefault(); });

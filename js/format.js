@@ -93,9 +93,85 @@ export function cleanShareText(text = '', url = '') {
   return t.length > 4 ? t.slice(0, 220) : '';
 }
 
+// Linkin kendisinden ürün adı çıkarır (ağ yok, anında). Ör. hepsiburada.com/msi-geforce-rtx-5070-...-p-HBC… → "MSI GeForce RTX 5070 …"
+const SHORT_HOSTS = /(^|\.)(amzn\.(eu|to|com)|a\.co|hb\.biz|ty\.gl|bit\.ly|t\.co|tinyurl\.com|s\.n11\.com|sl\.n11\.com|n11\.gl)$/i;
+const WRAP_PARAMS = ['ulp', 'url', 'u', 'murl', 'link', 'dl', 'target', 'redirect', 'r', 'to', 'deeplink'];
+const TR_WORDS = {
+  karti: 'kartı', kartlari: 'kartları', islemci: 'işlemci', islemcili: 'işlemcili', sogutucu: 'soğutucu', sogutucusu: 'soğutucusu', sogutma: 'soğutma',
+  sivi: 'sıvı', guc: 'güç', kaynagi: 'kaynağı', kulaklik: 'kulaklık', kulakligi: 'kulaklığı', dizustu: 'dizüstü', masaustu: 'masaüstü',
+  monitoru: 'monitörü', monitor: 'monitör', hoparlor: 'hoparlör', kasasi: 'kasası', bilgisayari: 'bilgisayarı', hazir: 'hazır',
+  kirmizi: 'kırmızı', yesil: 'yeşil', sari: 'sarı', gumus: 'gümüş', acik: 'açık', koyu: 'koyu', ozel: 'özel', surum: 'sürüm', surumu: 'sürümü',
+  cift: 'çift', tasinabilir: 'taşınabilir', sarj: 'şarj', sarjli: 'şarjlı', akilli: 'akıllı', isikli: 'ışıklı', aydinlatmali: 'aydınlatmalı',
+  cekirdek: 'çekirdek', cekirdekli: 'çekirdekli', hizli: 'hızlı', yuksek: 'yüksek', cozunurluk: 'çözünürlük', cozunurluklu: 'çözünürlüklü',
+  ayakli: 'ayaklı', koltugu: 'koltuğu', klavyesi: 'klavyesi', faresi: 'faresi', icin: 'için', ile: 'ile', ve: 've', uyumlu: 'uyumlu',
+  ustu: 'üstü', ekrani: 'ekranı', kablolu: 'kablolu', kablosuz: 'kablosuz', baglanti: 'bağlantı', dongulu: 'döngülü', buyuk: 'büyük', kucuk: 'küçük',
+  sessiz: 'sessiz', mekanik: 'mekanik', turkce: 'türkçe', turkiye: 'türkiye', garantili: 'garantili', distributor: 'distribütör', urun: 'ürün',
+};
+const LOWER_WORDS = new Set(['için', 'ile', 've', 'veya']);
+const CASED = {
+  geforce: 'GeForce', radeon: 'Radeon', ryzen: 'Ryzen', intel: 'Intel', nvidia: 'NVIDIA', amd: 'AMD', msi: 'MSI', asus: 'ASUS', hp: 'HP', lg: 'LG',
+  aoc: 'AOC', tuf: 'TUF', rog: 'ROG', oem: 'OEM', rtx: 'RTX', gtx: 'GTX', rx: 'RX', ssd: 'SSD', hdd: 'HDD', nvme: 'NVMe', rgb: 'RGB', argb: 'ARGB',
+  usb: 'USB', hdmi: 'HDMI', dp: 'DP', oled: 'OLED', qd: 'QD', ips: 'IPS', va: 'VA', tn: 'TN', fhd: 'FHD', qhd: 'QHD', uhd: 'UHD', wqhd: 'WQHD',
+  hd: 'HD', led: 'LED', lcd: 'LCD', ram: 'RAM', cpu: 'CPU', gpu: 'GPU', psu: 'PSU', atx: 'ATX', matx: 'mATX', itx: 'ITX', pcie: 'PCIe',
+  wifi: 'WiFi', oc: 'OC', ti: 'Ti', xt: 'XT', xtx: 'XTX', x3d: 'X3D', wd: 'WD', xfx: 'XFX', nzxt: 'NZXT', zotac: 'ZOTAC', asrock: 'ASRock',
+  gigabyte: 'GIGABYTE', hyperx: 'HyperX', steelseries: 'SteelSeries', powercolor: 'PowerColor', deepcool: 'DeepCool', macbook: 'MacBook',
+  ipad: 'iPad', iphone: 'iPhone', playstation: 'PlayStation', xbox: 'Xbox', ddr4: 'DDR4', ddr5: 'DDR5', gddr6: 'GDDR6', gddr6x: 'GDDR6X', gddr7: 'GDDR7',
+  m2: 'M.2', hz: 'Hz', mhz: 'MHz', ghz: 'GHz', tkl: 'TKL', anc: 'ANC', dpi: 'DPI', ms: 'ms', gb: 'GB', tb: 'TB', mb: 'MB', vr: 'VR', ai: 'AI', ups: 'UPS',
+};
+const ID_TOKEN = /^(?:[a-z]{0,4}\d{6,}[a-z0-9]*|hb[a-z0-9]{8,}|[a-z0-9]{12,})$/i;
+function prettyToken(raw) {
+  const low = raw.toLowerCase();
+  if (CASED[low]) return CASED[low];
+  let m;
+  if ((m = low.match(/^(\d+(?:[.,]\d+)?)(gb|tb|mb|w|v|mm|cm)$/))) return m[1] + m[2].toUpperCase();
+  if ((m = low.match(/^(\d+(?:[.,]\d+)?)(hz|mhz|ghz)$/))) return m[1] + { hz: 'Hz', mhz: 'MHz', ghz: 'GHz' }[m[2]];
+  if ((m = low.match(/^(\d+)(mah)$/))) return `${m[1]}mAh`;
+  if ((m = low.match(/^(\d+)x(\d+)(gb|tb)$/))) return `${m[1]}x${m[2]}${m[3].toUpperCase()}`;
+  if (/^i[3579]$/.test(low)) return low;
+  if (/^cl\d+$/.test(low)) return low.toUpperCase();
+  if (/\d/.test(low) && /[a-z]/.test(low)) return raw === low ? low.toUpperCase() : raw;
+  const tr = TR_WORDS[low];
+  if (tr && LOWER_WORDS.has(tr)) return tr;
+  if (raw !== low && !tr) return raw; // linkte zaten büyük-küçük harf varsa (Amazon) koru
+  const w = tr || low;
+  return trUpper(w.charAt(0)) + w.slice(1);
+}
+export function nameFromUrl(url, depth = 0) {
+  let u;
+  try { u = new URL(url); } catch { return ''; }
+  for (const k of WRAP_PARAMS) {
+    const v = u.searchParams.get(k);
+    if (v && depth < 2 && /^https?:\/\//i.test(v)) { const n = nameFromUrl(v, depth + 1); if (n) return n; }
+  }
+  if (SHORT_HOSTS.test(u.hostname)) return '';
+  const segs = u.pathname.split('/').filter(Boolean).map((x) => { try { return decodeURIComponent(x); } catch { return x; } });
+  let seg = '';
+  const dp = segs.findIndex((x) => /^(dp|gp)$/i.test(x));
+  if (dp > 0) seg = segs[dp - 1];
+  if (!seg) {
+    const cands = segs.filter((x) => (x.match(/[-_]/g) || []).length >= 2 && !/^[A-Z0-9]{10}$/.test(x));
+    seg = cands.sort((a, b) => b.length - a.length)[0] || '';
+  }
+  if (!seg) return '';
+  // Trendyol: marka ayrı klasörde (/deepcool/ak620-…)
+  if (/trendyol\./i.test(u.hostname) && segs.length >= 2 && !/[-_]/.test(segs[0]) && !seg.toLowerCase().startsWith(segs[0].toLowerCase())) seg = `${segs[0]}-${seg}`;
+  seg = seg.replace(/\.(html?|aspx?|php)$/i, '')
+    .replace(/-pm?-[a-z0-9]{6,}$/i, '')
+    .replace(/-fiyati(-\d+)?$/i, '')
+    .replace(/[-_](\d{5,}|[a-z]{1,4}\d{6,}[a-z0-9]*)$/i, '');
+  const toks = seg.split(/[-_+\s]+/).filter(Boolean).filter((t) => !ID_TOKEN.test(t));
+  while (toks.length && /^(fiyati|fiyat|urun|satin|al|indirim|kampanya)$/i.test(toks[toks.length - 1])) toks.pop();
+  if (toks.length < 2) return '';
+  const out = toks.map(prettyToken).join(' ')
+    .replace(/\b(\d{1,2}) (\d)(?= (?:İnç|Inç|Inch|FHD|QHD|UHD|WQHD|OLED|IPS|HD|\d+Hz)\b)/g, '$1,$2') // 15 6 FHD → 15,6 FHD
+    .replace(/\b(\d) (\d{1,2}) (?=GHz\b)/g, '$1,$2 ') // 4 70 GHz → 4,70 GHz
+    .replace(/\s+/g, ' ').trim();
+  return out.length > 140 ? out.slice(0, 140).replace(/\s\S*$/, '') : out;
+}
+
 // Görsel başlığı için ürün adını iki satıra böler
 const CATS = ['ekran kartı', 'grafik kartı', 'işlemci', 'anakart', 'bellek', 'ram', 'ssd', 'hdd', 'harddisk', 'güç kaynağı', 'psu', 'kasa', 'sıvı soğutma',
-  'işlemci soğutucu', 'soğutucu', 'oyuncu monitörü', 'gaming monitör', 'monitör', 'oyun bilgisayarı', 'oyuncu bilgisayarı', 'gaming laptop',
+  'işlemci soğutucusu', 'işlemci soğutucu', 'soğutucusu', 'soğutucu', 'oyuncu monitörü', 'gaming monitör', 'monitör', 'oyun bilgisayarı', 'oyuncu bilgisayarı', 'gaming laptop',
   'oyuncu dizüstü bilgisayarı', 'dizüstü bilgisayar', 'laptop', 'notebook', 'oyuncu klavyesi', 'klavye', 'oyuncu mouse', 'mouse', 'fare',
   'oyuncu kulaklığı', 'kulaklık', 'mikrofon', 'oyuncu koltuğu', 'masaüstü bilgisayar', 'hazır sistem', 'bilgisayar', 'gaming', 'oyuncu'];
 function stripCategory(s) {

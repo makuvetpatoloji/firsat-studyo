@@ -20,20 +20,20 @@ Adresi arkadaşına gönder. Arkadaşın kurduktan sonra adresi değiştirme: fa
 
 - **Görseldeki kişi:** Kişiyi Gemini oluşturur; her paylaşımda görünüşü (saç, yaş, gözlük vb.) değişir. Ayarlar'dan erkek, kadın ya da karışık seçebilirsin. Hep aynı kişi görünsün istersen beğendiğin bir görseldeki kişiyi "Sabit kişi" olarak ekle.
 - **Ayarlar → Mağazalar:** İstersen logoları ekle (rozetlerde yazı yerine logo çıkar), Amazon ortaklık etiketini (tag) yaz, diğer mağazalar için destekli link işaretlerini tanımla.
-- **Gemini API anahtarı (isteğe bağlı, ücretsiz):** aistudio.google.com/apikey → anahtar oluştur → Ayarlar → Bağlan. Linkten doldurma, ekran görüntüsünden doldurma, yorum önerisi ve başlık kısaltma bununla çalışır; ücretsiz katman yeterli.
+- **Gemini API anahtarı (isteğe bağlı, ücretsiz):** aistudio.google.com/apikey → anahtar oluştur → Ayarlar → Bağlan. Linkten otomatik doldurma, ekran görüntüsünden doldurma, yorum önerisi ve başlık kısaltma bununla çalışır; ücretsiz katman yeterli. Hız için birkaç Gemini modeli aynı anda sorulur, ilk doğru yanıt kullanılır; en geç 14 saniyede biter.
 - **Diğer cihaz:** Ayarlar → Dışa aktar ile yedek dosyasını al, telefonda ya da PC'de İçe aktar.
 
 ## 4. Telefonda günlük kullanım
 
 1. Mağaza uygulamasında ürünü aç → **Paylaş → Fırsat Stüdyo**. Hepsiburada Link Gelir ve n11 Influencer linkleri böylece doğrudan gelir; uygulama linkin destekli olup olmadığını gösterir. (Ya da linki kopyalayıp "Yapıştır".)
-2. Güncel ve eski fiyatı gir; istersen piyasa/toplama fiyatını, taksiti ve ek satırları.
+2. Ürün adı linkten anında gelir. API anahtarı ekliyse Gemini arka planda fiyat, eski fiyat, taksit ve başlıkları birkaç saniyede tamamlar; beklemeden devam edebilirsin. Güncel fiyatı kontrol et; istersen piyasa/toplama fiyatını ve ek satırları gir.
 3. **Gemini'de oluştur** → paylaşım menüsünde Gemini'yi seç → gönder. İstem panoya da kopyalanır; Gemini metni almazsa yapıştır.
 4. Gemini görseli çizince görsele dokun → **Paylaş → Fırsat Stüdyo**. Ürün adı, fiyat, taksit ve mağaza rozetleri otomatik basılır.
 5. **WhatsApp'ta paylaş** → kanalını seç. Instagram için "Instagram'da paylaş" (açıklama panoya kopyalanır).
 
 ## 5. PC'de günlük kullanım
 
-1. Linki yapıştır (sayfanın herhangi bir yerinde Ctrl+V de çalışır), fiyatları gir.
+1. Linki yapıştır (sayfanın herhangi bir yerinde Ctrl+V de çalışır). Ad anında gelir, ayrıntılar arka planda dolar; fiyatları kontrol et.
 2. **Gemini'de oluştur:** istem kopyalanır ve gemini.google.com açılır. İstemi yapıştır, "Referansları indir" ile inen ürün fotoğraflarını ekle, gönder.
 3. Çıkan görsele sağ tık → **Resmi kopyala** → uygulamada **Ctrl+V** (ya da görseli önizlemeye sürükle).
 4. **Görseli kopyala** → WhatsApp Web'de Ctrl+V, ardından **Metni kopyala** → yapıştır.
