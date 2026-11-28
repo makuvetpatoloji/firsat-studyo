@@ -6,8 +6,8 @@
 
 Uygulama düz dosyalardan oluşur; HTTPS bir adreste yayında olması yeterli.
 
-- **Netlify (önerilen):** app.netlify.com → yeni proje → mevcut projeyi içe aktar → GitHub → bu repoyu seç → Deploy. Ayarlar `netlify.toml` içinde hazır. Proje adını değiştirerek adresi `https://tekno-yasam-firsat.netlify.app` gibi yapabilirsin; adres GitHub kullanıcı adını göstermez. Repoya her yüklemede site kendiliğinden güncellenir.
-- **GitHub Pages:** Settings → Pages → `main` / `(root)`. Adres `https://KULLANICI.github.io/REPO/` olur ve kullanıcı adını gösterir.
+- **GitHub Pages:** Repoda Settings → Pages → "Deploy from a branch" → `main` / `(root)` → Save. Adres: `https://KULLANICI.github.io/firsat-studyo/`. Repoya her yüklemede site kendiliğinden güncellenir.
+- Adreste kullanıcı adının görünmesini istemezsen repoyu ücretsiz bir GitHub organizasyonuna taşı (Settings → Transfer); adres organizasyonun adıyla oluşur.
 
 Adresi arkadaşına gönder. Arkadaşın kurduktan sonra adresi değiştirme: farklı adres yeni bir uygulama sayılır, ayarların yeniden yapılması gerekir.
 
