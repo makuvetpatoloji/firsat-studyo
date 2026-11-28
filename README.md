@@ -6,10 +6,10 @@
 
 Uygulama düz dosyalardan oluşur; HTTPS bir adreste yayında olması yeterli.
 
-- **GitHub Pages:** GitHub'da public bir repo aç (ör. `firsat-studyo`), bu klasördeki dosyaları yükle, Settings → Pages → "Deploy from a branch" → `main` / `(root)`. Adres: `https://KULLANICI.github.io/firsat-studyo/`
-- **Netlify Drop:** app.netlify.com/drop sayfasına bu klasörü sürükle; adres hemen hazır olur.
+- **Netlify (önerilen):** app.netlify.com → yeni proje → mevcut projeyi içe aktar → GitHub → bu repoyu seç → Deploy. Ayarlar `netlify.toml` içinde hazır. Proje adını değiştirerek adresi `https://tekno-yasam-firsat.netlify.app` gibi yapabilirsin; adres GitHub kullanıcı adını göstermez. Repoya her yüklemede site kendiliğinden güncellenir.
+- **GitHub Pages:** Settings → Pages → `main` / `(root)`. Adres `https://KULLANICI.github.io/REPO/` olur ve kullanıcı adını gösterir.
 
-Adresi arkadaşına gönder.
+Adresi arkadaşına gönder. Arkadaşın kurduktan sonra adresi değiştirme: farklı adres yeni bir uygulama sayılır, ayarların yeniden yapılması gerekir.
 
 ## 2. Kurulum (tek tık)
 
