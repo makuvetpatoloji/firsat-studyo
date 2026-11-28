@@ -1,0 +1,286 @@
+// Gemini API istemcisi (tarayıcıdan doğrudan, anahtar yalnızca bu cihazda)
+import { b64ToBlob } from './img.js';
+
+const API = 'https://generativelanguage.googleapis.com';
+export const IMAGE_FALLBACKS = ['gemini-nano-banana-2.1', 'gemini-3.1-flash-image', 'gemini-3-pro-image', 'gemini-2.5-flash-image'];
+export const TEXT_FALLBACKS = ['gemini-flash-latest', 'gemini-2.5-flash'];
+
+export class GeminiError extends Error {
+  constructor(code, message, info = {}) {
+    super(message);
+    this.name = 'GeminiError';
+    this.code = code;
+    this.info = info;
+  }
+}
+
+const sleep = (ms, signal) => new Promise((res, rej) => {
+  const t = setTimeout(res, ms);
+  signal?.addEventListener('abort', () => { clearTimeout(t); rej(new GeminiError('cancelled', 'İşlem iptal edildi.')); }, { once: true });
+});
+
+function toError(status, json, raw) {
+  const e = json?.error || {};
+  const msg = String(e.message || raw || '').slice(0, 500);
+  const low = msg.toLowerCase();
+  const info = { status, msg, apiStatus: e.status };
+  if ((status === 400 && /api key not valid|api_key_invalid/.test(low)) || (status === 403 && /api key/.test(low))) {
+    return new GeminiError('auth', 'API anahtarı geçersiz ya da reddedildi. Ayarlar\'dan anahtarı kontrol et.', info);
+  }
+  if (status === 401 || status === 403) return new GeminiError('auth', `Bu anahtarın bu işleme izni yok: ${msg}`, info);
+  if (status === 404) return new GeminiError('model', 'Model bulunamadı ya da bu işlemi desteklemiyor.', info);
+  if (status === 429) {
+    if (/limit:\s*0|free[_ ]tier|billing|prepay|credit/.test(low)) {
+      return new GeminiError('billing', 'Bu model için kota yok: Gemini API\'de görsel üretimi ücretsiz katmanda kapalı. AI Studio\'da faturalandırmayı aç ya da görseli Gemini uygulamasında oluştur.', info);
+    }
+    return new GeminiError('rate', 'Gemini istek sınırına ulaşıldı. Biraz bekleyip tekrar dene.', info);
+  }
+  if (status === 400 && /location is not supported|user location/.test(low)) return new GeminiError('region', 'Gemini API bu konumda kullanılamıyor.', info);
+  if (status >= 500) return new GeminiError('server', 'Gemini şu an yoğun ya da geçici bir sorun var. Birazdan tekrar dene.', info);
+  return new GeminiError('bad_request', `Gemini isteği kabul etmedi: ${msg || status}`, info);
+}
+
+async function request(path, { key, body, method = 'POST', signal, timeout = 120000 }) {
+  if (!key) throw new GeminiError('auth', 'Gemini API anahtarı girilmemiş.');
+  const ctrl = new AbortController();
+  const onAbort = () => ctrl.abort();
+  signal?.addEventListener('abort', onAbort, { once: true });
+  let timedOut = false;
+  const timer = setTimeout(() => { timedOut = true; ctrl.abort(); }, timeout);
+  try {
+    let res;
+    try {
+      res = await fetch(API + path, {
+        method,
+        headers: { 'x-goog-api-key': key, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+        body: body ? JSON.stringify(body) : undefined,
+        signal: ctrl.signal,
+        cache: 'no-store',
+      });
+    } catch {
+      if (signal?.aborted) throw new GeminiError('cancelled', 'İşlem iptal edildi.');
+      if (timedOut) throw new GeminiError('timeout', 'Gemini zamanında yanıt vermedi. Tekrar dene ya da daha düşük çözünürlük seç.');
+      throw new GeminiError('network', 'Gemini\'ye ulaşılamadı. İnternet bağlantını kontrol et.');
+    }
+    const raw = await res.text();
+    let json = null;
+    try { json = raw ? JSON.parse(raw) : {}; } catch { json = null; }
+    if (!res.ok) throw toError(res.status, json, raw);
+    return json || {};
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', onAbort);
+  }
+}
+
+async function withRetry(fn, { tries = 3, onStatus, signal } = {}) {
+  let last;
+  for (let i = 0; i < tries; i++) {
+    try { return await fn(); } catch (e) {
+      last = e;
+      const retriable = e instanceof GeminiError && ['server', 'rate', 'network'].includes(e.code);
+      if (!retriable || i === tries - 1) throw e;
+      const wait = [2500, 7000, 15000][i];
+      onStatus?.(`${e.code === 'rate' ? 'Sınıra takıldı' : 'Bağlantı sorunu'}; ${Math.round(wait / 1000)} sn sonra yeniden deneniyor (${i + 2}/${tries})…`);
+      await sleep(wait, signal);
+    }
+  }
+  throw last;
+}
+
+// ---------- Model keşfi
+const version = (id) => { const m = id.match(/(\d+(?:\.\d+)?)/); return m ? parseFloat(m[1]) : 0; };
+function scoreImage(id) {
+  let s = version(id) * 10;
+  if (/nano-banana/.test(id)) s += 300;
+  else if (/pro-image/.test(id)) s += 200;
+  else if (/flash-lite-image/.test(id)) s += 60;
+  else if (/flash-image/.test(id)) s += 150;
+  if (/preview|exp/.test(id)) s -= 5;
+  return s;
+}
+function scoreText(id) {
+  let s = version(id) * 10;
+  if (/flash-lite/.test(id)) s += 1; else if (/flash/.test(id)) s += 5; else if (/pro/.test(id)) s += 2;
+  if (/latest/.test(id)) s += 4;
+  if (/preview/.test(id)) s -= 0.5;
+  if (/exp|thinking|\d{2}-\d{2}/.test(id)) s -= 3;
+  return s;
+}
+export async function listModels(key) {
+  const out = [];
+  let pageToken = '';
+  for (let i = 0; i < 5; i++) {
+    const q = new URLSearchParams({ pageSize: '1000' });
+    if (pageToken) q.set('pageToken', pageToken);
+    const j = await request(`/v1beta/models?${q}`, { key, method: 'GET', timeout: 25000 });
+    for (const m of j.models || []) out.push({ id: String(m.name || '').replace(/^models\//, ''), name: m.displayName || '', methods: m.supportedGenerationMethods || [] });
+    pageToken = j.nextPageToken;
+    if (!pageToken) break;
+  }
+  return out;
+}
+export function classifyModels(models) {
+  const gen = models.filter((m) => !m.methods.length || m.methods.includes('generateContent'));
+  const isImage = (id) => /image|banana/i.test(id) && !/^imagen|embedding|veo/i.test(id);
+  const isText = (id) => /^gemini/i.test(id) && !/image|banana|tts|audio|live|embedding|robotics|computer-use|native|veo|lyria|learnlm|aqa|gemma|search|deep-research/i.test(id);
+  const image = gen.filter((m) => isImage(m.id)).sort((a, b) => scoreImage(b.id) - scoreImage(a.id));
+  const text = gen.filter((m) => isText(m.id)).sort((a, b) => scoreText(b.id) - scoreText(a.id));
+  const pick = (m) => ({ id: m.id, name: m.name });
+  return { image: image.map(pick), text: text.map(pick) };
+}
+
+function imageCaps(id) {
+  const lite = /lite/.test(id);
+  const legacy = /^gemini-2\.[05]/.test(id);
+  return {
+    size: !legacy && !lite,
+    imageSearch: !lite && (/nano-banana/.test(id) || /3\.1-flash-image/.test(id)),
+    webSearch: !lite && !legacy,
+  };
+}
+
+// ---------- Yanıt ayrıştırma
+function parseGrounding(c) {
+  const g = c?.groundingMetadata;
+  if (!g) return null;
+  const links = [];
+  const seen = new Set();
+  for (const ch of g.groundingChunks || []) {
+    const w = ch.web || ch.image || ch.retrievedContext || {};
+    const uri = w.uri || w.sourceUri || w.image_uri;
+    if (uri && !seen.has(uri)) { seen.add(uri); links.push({ uri, title: w.title || w.domain || (() => { try { return new URL(uri).hostname; } catch { return uri; } })() }); }
+  }
+  return { html: g.searchEntryPoint?.renderedContent || '', links: links.slice(0, 8) };
+}
+function deepFindImage(obj, depth = 0) {
+  if (!obj || typeof obj !== 'object' || depth > 8) return null;
+  let found = null;
+  const visit = (o, d) => {
+    if (!o || typeof o !== 'object' || d > 8) return;
+    if (Array.isArray(o)) { o.forEach((x) => visit(x, d + 1)); return; }
+    const inl = o.inlineData || o.inline_data;
+    if (inl?.data && !o.thought) found = { b64: inl.data, mime: inl.mimeType || inl.mime_type || 'image/png' };
+    else if (o.type === 'image' && typeof o.data === 'string' && o.data.length > 200 && !o.thought) found = { b64: o.data, mime: o.mime_type || o.mimeType || 'image/png' };
+    for (const v of Object.values(o)) if (v && typeof v === 'object') visit(v, d + 1);
+  };
+  visit(obj, depth);
+  return found;
+}
+function parseImage(json) {
+  const cand = json?.candidates?.[0];
+  const parts = cand?.content?.parts || [];
+  let img = null;
+  const texts = [];
+  for (const p of parts) {
+    const d = p.inlineData || p.inline_data;
+    if (d?.data && !p.thought) img = { b64: d.data, mime: d.mimeType || d.mime_type || 'image/png' };
+    else if (typeof p.text === 'string' && !p.thought) texts.push(p.text);
+  }
+  if (!img) img = deepFindImage(json);
+  const text = texts.join('\n').trim();
+  if (!img) {
+    const block = json?.promptFeedback?.blockReason;
+    const fr = cand?.finishReason || '';
+    if (block || /SAFETY|PROHIBITED|BLOCKLIST|RECITATION/i.test(fr)) {
+      throw new GeminiError('blocked', `Gemini bu görseli üretmedi (${block || fr}). İsteği ya da referans görselleri değiştirip tekrar dene.${text ? ` Gemini notu: ${text.slice(0, 200)}` : ''}`, { fr, block });
+    }
+    throw new GeminiError('noimage', `Gemini görsel döndürmedi.${text ? ` Yanıtı: ${text.slice(0, 240)}` : ' Tekrar dene.'}`, { fr });
+  }
+  return { blob: b64ToBlob(img.b64, img.mime), mime: img.mime, text, grounding: parseGrounding(cand) };
+}
+function parseText(json) {
+  const cand = json?.candidates?.[0];
+  const parts = cand?.content?.parts || [];
+  const text = parts.filter((p) => typeof p.text === 'string' && !p.thought).map((p) => p.text).join('').trim();
+  if (!text) {
+    const block = json?.promptFeedback?.blockReason || cand?.finishReason;
+    throw new GeminiError('noimage', `Gemini boş yanıt döndürdü${block ? ` (${block})` : ''}. Tekrar dene.`);
+  }
+  return { text, grounding: parseGrounding(cand) };
+}
+
+export function parseJSONLoose(text) {
+  if (!text) return null;
+  const t = String(text).trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, '');
+  const firsts = ['{', '['].map((c) => t.indexOf(c)).filter((i) => i >= 0);
+  if (!firsts.length) return null;
+  const first = Math.min(...firsts);
+  const close = t[first] === '{' ? '}' : ']';
+  const last = t.lastIndexOf(close);
+  if (last < first) return null;
+  let s = t.slice(first, last + 1);
+  try { return JSON.parse(s); } catch { /* düzeltmeyi dene */ }
+  s = s.replace(/,\s*([}\]])/g, '$1').replace(/[“”]/g, '"');
+  try { return JSON.parse(s); } catch { return null; }
+}
+
+// ---------- Görsel üretimi
+async function generateImageWith(model, { key, prompt, refs, aspect, size, search, signal, onStatus }) {
+  const parts = [{ text: prompt }];
+  for (const r of refs) {
+    if (r.label) parts.push({ text: r.label });
+    parts.push({ inline_data: { mime_type: r.mime, data: r.b64 } });
+  }
+  const caps = imageCaps(model);
+  const gc = { responseModalities: ['TEXT', 'IMAGE'], imageConfig: { aspectRatio: aspect } };
+  if (caps.size && size) gc.imageConfig.imageSize = size;
+  let tools = null;
+  if (search && caps.imageSearch) tools = [{ google_search: { searchTypes: { webSearch: {}, imageSearch: {} } } }];
+  else if (search && caps.webSearch) tools = [{ google_search: {} }];
+  const contents = [{ role: 'user', parts }];
+  const variants = [{ contents, generationConfig: gc, ...(tools ? { tools } : {}) }];
+  if (tools) variants.push({ contents, generationConfig: gc });
+  variants.push({ contents, generationConfig: { responseModalities: ['TEXT', 'IMAGE'], imageConfig: { aspectRatio: aspect } } });
+  let lastErr;
+  const seen = new Set();
+  for (const body of variants) {
+    const sig = JSON.stringify({ t: !!body.tools, g: body.generationConfig });
+    if (seen.has(sig)) continue;
+    seen.add(sig);
+    try {
+      const json = await withRetry(() => request(`/v1beta/models/${encodeURIComponent(model)}:generateContent`, { key, body, signal, timeout: 240000 }), { onStatus, signal });
+      return { ...parseImage(json), model };
+    } catch (e) {
+      lastErr = e;
+      if (e.code === 'bad_request') { onStatus?.('Ayarlar sadeleştirilip yeniden deneniyor…'); continue; }
+      throw e;
+    }
+  }
+  throw lastErr;
+}
+
+export async function generateImage(opts) {
+  const chain = [opts.model, ...IMAGE_FALLBACKS.filter((m) => m !== opts.model)].filter(Boolean);
+  let lastErr;
+  for (let i = 0; i < chain.length; i++) {
+    try { return await generateImageWith(chain[i], opts); } catch (e) {
+      lastErr = e;
+      if (e.code === 'model' && i < chain.length - 1) { opts.onStatus?.(`${chain[i]} kullanılamadı, ${chain[i + 1]} deneniyor…`); continue; }
+      throw e;
+    }
+  }
+  throw lastErr;
+}
+
+// ---------- Metin üretimi (ürün bilgisi, yorum, başlık)
+export async function generateText({ key, model, parts, tools = null, signal, onStatus, timeout = 90000 }) {
+  const chain = [model, ...TEXT_FALLBACKS.filter((m) => m !== model)].filter(Boolean);
+  let lastErr;
+  for (let i = 0; i < chain.length; i++) {
+    const m = chain[i];
+    const variants = tools ? [{ contents: [{ role: 'user', parts }], tools }, { contents: [{ role: 'user', parts }] }] : [{ contents: [{ role: 'user', parts }] }];
+    for (let v = 0; v < variants.length; v++) {
+      try {
+        const json = await withRetry(() => request(`/v1beta/models/${encodeURIComponent(m)}:generateContent`, { key, body: variants[v], signal, timeout }), { onStatus, signal });
+        return { ...parseText(json), model: m };
+      } catch (e) {
+        lastErr = e;
+        if (e.code === 'bad_request' && v < variants.length - 1) continue;
+        if (e.code === 'model' && i < chain.length - 1) break;
+        throw e;
+      }
+    }
+  }
+  throw lastErr;
+}

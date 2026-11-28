@@ -1,0 +1,67 @@
+# Tekno Yaşam — Fırsat Stüdyosu
+
+Ürün linki ve fiyattan, WhatsApp ve Instagram'a hazır fırsat paylaşımı (görsel + metin) hazırlar. Android'de ve PC'de tek dokunuşla kurulur (PWA). Görselleri Gemini uygulaması (Plus aboneliği) ya da isteğe bağlı olarak Gemini API çizer.
+
+## 1. Yayına alma (bir kez)
+
+Uygulama düz dosyalardan oluşur; HTTPS bir adreste yayında olması yeterli.
+
+- **GitHub Pages:** GitHub'da public bir repo aç (ör. `firsat-studyo`), bu klasördeki dosyaları yükle, Settings → Pages → "Deploy from a branch" → `main` / `(root)`. Adres: `https://KULLANICI.github.io/firsat-studyo/`
+- **Netlify Drop:** app.netlify.com/drop sayfasına bu klasörü sürükle; adres hemen hazır olur.
+
+Adresi arkadaşına gönder.
+
+## 2. Kurulum (tek tık)
+
+- **Android (Chrome):** Adresi aç → üstteki "Uygulamayı yükle" → Yükle. Uygulama ana ekrana ve paylaşım menüsüne "Fırsat Stüdyo" adıyla eklenir.
+- **PC (Chrome veya Edge):** Adresi aç → "Uygulamayı yükle" (ya da adres çubuğundaki yükle simgesi). Başlat menüsünden ayrı pencerede açılır.
+
+## 3. İlk ayarlar (bir kez)
+
+- **Ayarlar → Benim fotoğraflarım:** 1–4 net yüz fotoğrafı. "Kutuyla poz" sahnesinde Gemini'ye otomatik eklenir, yüzün her görselde aynı kalır.
+- **Ayarlar → Mağazalar:** İstersen logoları ekle (rozetlerde yazı yerine logo çıkar), Amazon ortaklık etiketini (tag) yaz, diğer mağazalar için destekli link işaretlerini tanımla.
+- **Gemini API anahtarı (isteğe bağlı, ücretsiz):** aistudio.google.com/apikey → anahtar oluştur → Ayarlar → Bağlan. Linkten doldurma, ekran görüntüsünden doldurma, yorum önerisi ve başlık kısaltma bununla çalışır; ücretsiz katman yeterli.
+- **Diğer cihaz:** Ayarlar → Dışa aktar ile yedek dosyasını al, telefonda ya da PC'de İçe aktar.
+
+## 4. Telefonda günlük kullanım
+
+1. Mağaza uygulamasında ürünü aç → **Paylaş → Fırsat Stüdyo**. Hepsiburada Link Gelir ve n11 Influencer linkleri böylece doğrudan gelir; uygulama linkin destekli olup olmadığını gösterir. (Ya da linki kopyalayıp "Yapıştır".)
+2. Güncel ve eski fiyatı gir; istersen piyasa/toplama fiyatını, taksiti ve ek satırları.
+3. **Gemini'de oluştur** → paylaşım menüsünde Gemini'yi seç → gönder. İstem panoya da kopyalanır; Gemini metni almazsa yapıştır.
+4. Gemini görseli çizince görsele dokun → **Paylaş → Fırsat Stüdyo**. Ürün adı, fiyat, taksit ve mağaza rozetleri otomatik basılır.
+5. **WhatsApp'ta paylaş** → kanalını seç. Instagram için "Instagram'da paylaş" (açıklama panoya kopyalanır).
+
+## 5. PC'de günlük kullanım
+
+1. Linki yapıştır (sayfanın herhangi bir yerinde Ctrl+V de çalışır), fiyatları gir.
+2. **Gemini'de oluştur:** istem kopyalanır ve gemini.google.com açılır. İstemi yapıştır, "Referansları indir" ile inen ürün ve yüz fotoğraflarını ekle, gönder.
+3. Çıkan görsele sağ tık → **Resmi kopyala** → uygulamada **Ctrl+V** (ya da görseli önizlemeye sürükle).
+4. **Görseli kopyala** → WhatsApp Web'de Ctrl+V, ardından **Metni kopyala** → yapıştır.
+
+Kısayol: Ctrl+Enter ana düğmeye basar.
+
+## 6. Görseller birbirine benzemesin diye
+
+Her yeni paylaşımda uygulama sahneyi (kutuyla poz, eller, sistem vitrini, laptop, masa çekimi, stüdyo), mekânı, ışığı, renkleri, kamera açısını, pozu ve kıyafeti değiştirir; son 12 paylaşımda kullanılanları tekrar seçmez. Sahne "Otomatik" iken ürün türüne göre seçilir (hazır sistemde vitrin, laptopta laptop sahnesi gibi). "Başka stil" yeniden karıştırır, "Stili elle seç" ile tek tek değiştirebilirsin. Alt bandın 3 teması var; Ayarlar → Görünüm'den her paylaşımda değişmesini açabilirsin.
+
+## 7. Yazıları kim yazsın?
+
+- **Uygulama yazsın (önerilen):** Gemini yalnızca fotoğrafı çizer; ürün adı, fiyat ve taksit uygulama tarafından hatasız basılır. Fiyatı değiştirince görsel anında güncellenir.
+- **Gemini yazsın:** Yazıları da Gemini çizer (şimdiki görsellerin gibi). Harfleri ve rakamları kontrol et.
+
+## 8. Destekli link kolaylıkları
+
+- Mağaza uygulamasından Fırsat Stüdyo'ya paylaşınca link, ürün adı ve mağaza otomatik gelir.
+- Link alanının altında "Destekli link görünüyor" ya da "Bu link destekli görünmüyor" uyarısı çıkar; komisyon kaçmaz.
+- Amazon: tam ürün linkini yapıştırınca ortaklık etiketin (tag) otomatik eklenir. Kısa link için SiteStripe'ı kullan.
+- Diğer mağazalar: Ayarlar → Mağazalar'da "Ortaklık paneli adresi" yazarsan "Ortaklık panelini aç" düğmesi linki panoya kopyalayıp paneli açar. Mağazanın bir link şablonu varsa (ör. `{url}?ref=KOD`) "Link dönüştürme şablonu"na yaz; normal linkler otomatik çevrilir.
+
+## 9. Otomatik mod (isteğe bağlı, ücretli)
+
+Ayarlar → Görsel üretimi → **Gemini API**: Tek tıkla hazırla; bilgiler linkten okunur, görsel çizilir, yazılar basılır. Gemini API'de görsel üretimi ücretsiz katmanda kapalıdır; AI Studio'da faturalandırma açılmalıdır ve görsel başına ücretlendirilir. Model listesi anahtarla otomatik çekilir, en yeni görsel modeli önerilen olarak seçilir.
+
+## Notlar
+
+- Ayarlar, fotoğraflar, API anahtarı ve geçmiş yalnızca o cihazda (tarayıcı veritabanında) saklanır.
+- Güncelleme: dosyaları aynı adrese yeniden yükle ve `sw.js` içindeki `VERSION` değerini artır; uygulama "Yeni sürüm hazır" der.
+- Yazı tipi: Archivo (SIL Open Font License, `fonts/OFL-Archivo.txt`).

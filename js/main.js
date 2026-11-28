@@ -1,0 +1,1655 @@
+// Tekno Yaşam — Fırsat Stüdyosu: ana modül
+import { kvGet, kvSet, histPut, histAll, histDel, histPrune, sharedTake } from './db.js';
+import { STORE_ORDER, STORE_DEFAULTS, SUPPORT_DEFAULT, SUPPORT_MOBILE_DEFAULT, detectStore, isGoogleUrl, convertAffiliate, affiliateStatus } from './stores.js';
+import { parsePrice, fmtPrice, discount, LABELS, autoLabel, splitTitle, guessKind, extractUrl, cleanShareText, uid, debounce, str, slugify, fmtDate, pillText, trLower } from './format.js';
+import { buildCaption, captionHTML, compareLine } from './caption.js';
+import { SCENES, DIMS, dimsFor, optionsFor, pickRecipe, adaptRecipe, recipeSummary } from './style.js';
+import { buildImagePrompt, buildRefinePrompt, buildExtractPrompt, buildCommentsPrompt, buildTitlesPrompt } from './prompts.js';
+import * as G from './gemini.js';
+import { Composer, loadFonts, THEMES } from './composer.js';
+import { normalizeImage, blobToBase64, bitmapOf, makeThumb, blobToDataURL, dataURLToBlob, isImageFile } from './img.js';
+import { shareFiles, copyText, copyImage, downloadBlob, canShareFiles } from './share.js';
+
+const APP_VERSION = '1.0.0';
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const isTouch = () => matchMedia('(pointer: coarse)').matches;
+const isStandalone = () => matchMedia('(display-mode: standalone), (display-mode: window-controls-overlay)').matches || navigator.standalone === true;
+const AWAIT_MS = 6 * 3600 * 1000;
+
+const HIGH_CHIPS = [
+  { e: '👉', t: 'Son 1 Ayın En Düşük Fiyatı' },
+  { e: '👉', t: 'Son 3 Ayın En Düşük Fiyatı' },
+  { e: '👉', t: 'Tüm Zamanların En Düşük Fiyatı' },
+  { e: '🎟️', t: 'Sepette Ek İndirim' },
+  { e: '⏳', t: 'Sınırlı Süre' },
+];
+const COM_CHIPS = [
+  { e: '😎', t: 'Bu Fiyata Kaçırmayın' },
+  { e: '⚠️', t: 'BU FİYATA SON 2 ÜRÜN', sel: '2' },
+  { e: '😎', t: 'Sadece 1080p FPS Oyun Sistemlerine Öneririm' },
+  { e: '💡', t: 'Fiyat/Performans Canavarı' },
+];
+const EMOJIS = ['👉', '🤞', '👌', '😎', '⚠️', '🔥', '⚡', '💥', '✅', '⭐', '🎯', '🎮', '💡', '🚀', '⏳', '🎟️', '🎁', '💪', '🏆', '❗', '📌', '🛍️', '💸', '🧊'];
+const HEADLINES = ['🔥 FIRSAT ALARMI!', '⚡ FLAŞ FIRSAT!', '🚨 STOK ALARMI!', '📉 FİYAT DÜŞTÜ!', '💥 EFSANE FİYAT!'];
+const TAKSITS = [0, 2, 3, 4, 5, 6, 8, 9, 10, 12];
+
+// ---------- DOM yardımcıları
+function el(tag, attrs = {}, kids = []) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v == null || v === false) continue;
+    if (k === 'class') n.className = v;
+    else if (k === 'text') n.textContent = v;
+    else if (k.startsWith('on') && typeof v === 'function') n.addEventListener(k.slice(2), v);
+    else n.setAttribute(k, v === true ? '' : String(v));
+  }
+  for (const c of [].concat(kids)) if (c != null && c !== false) n.append(c);
+  return n;
+}
+function icon(id) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const s = document.createElementNS(ns, 'svg');
+  s.setAttribute('class', 'ic');
+  s.setAttribute('aria-hidden', 'true');
+  const u = document.createElementNS(ns, 'use');
+  u.setAttribute('href', `#${id}`);
+  s.append(u);
+  return s;
+}
+
+// ---------- Durum
+const state = {
+  settings: null, post: null, capTab: 'wa', busy: 0, abort: null,
+  exportBlob: null, exportTimer: 0, renderVer: 0, installPrompt: null,
+  suggestions: [], emojiFor: null, swReg: null, urls: {}, composer: null, pendingImg: null,
+};
+
+function defaultSettings() {
+  const stores = {};
+  for (const id of STORE_ORDER) stores[id] = { ...structuredClone(STORE_DEFAULTS[id]), support: SUPPORT_DEFAULT, supportMobile: SUPPORT_MOBILE_DEFAULT, logoSquare: null, logoWide: null };
+  return {
+    v: 1, channel: 'Tekno Yaşam', engine: 'app',
+    apiKey: '', imageModel: '', textModel: '', models: { image: [], text: [] }, modelsAt: 0, imageSize: '2K',
+    headlines: [...HEADLINES],
+    igLinkLine: '🔗 Ürün Linki Profilimde ve Hikayemde', igKeepLink: false, igBold: false,
+    igHashtags: '#teknoyaşam #fırsat #indirim #teknoloji #oyunbilgisayarı',
+    amazonTag: '', bannerColor: '#0E1A29', exportType: 'image/jpeg', rotateTheme: false, lastTheme: 'steps',
+    person: [], style: null, setupDismissed: false, backupKey: false, recent: [], stores,
+  };
+}
+function mergeSettings(saved) {
+  const d = defaultSettings();
+  if (!saved || typeof saved !== 'object') return d;
+  const s = { ...d, ...saved, models: { ...d.models, ...(saved.models || {}) }, stores: {} };
+  for (const id of STORE_ORDER) {
+    const def = d.stores[id], sv = saved.stores?.[id] || {};
+    s.stores[id] = { ...def, ...sv, howTo: def.howTo };
+    for (const k of ['hosts', 'affHosts', 'affMarks']) if (!Array.isArray(s.stores[id][k])) s.stores[id][k] = def[k];
+  }
+  if (!Array.isArray(s.headlines) || !s.headlines.length) s.headlines = d.headlines;
+  if (!Array.isArray(s.person)) s.person = [];
+  if (!Array.isArray(s.recent)) s.recent = [];
+  if (!['app', 'api'].includes(s.engine)) s.engine = 'app';
+  return s;
+}
+
+const kindOf = (p = state.post) => guessKind(p.name, p.category);
+const curStore = () => (state.post.storeId ? state.settings.stores[state.post.storeId] : null);
+const hasContent = (p = state.post) => !!(p.link || p.name || p.price || p.bg);
+
+function nextTheme(last) {
+  const ids = THEMES.map((t) => t.id);
+  return ids[(ids.indexOf(last) + 1) % ids.length] || 'steps';
+}
+function newPost() {
+  const s = state.settings;
+  const p = {
+    id: uid(), createdAt: Date.now(), link: '', storeId: null, name: '', category: '', appearance: '',
+    price: null, old: null, market: null, marketType: 'piyasa', taksit: 0, label: 'auto', headline: '',
+    mobileOnly: false, mobileTouched: false, highs: [], coms: [], t1: '', t2: '', titlesAuto: true,
+    scene: 'auto', recipe: null, recipeKind: '', recipeTouched: false,
+    mode: 'hybrid', aspect: '1:1', theme: s.rotateTheme ? nextTheme(s.lastTheme) : 'steps',
+    useMe: true, search: true, extra: '',
+    prod: [], bg: null, bgPrev: [], bgSig: '', bgSource: null, awaiting: 0,
+    pill: '', stock: '', callout: '', badges: true, discBadge: false, oldOnImg: false, mobileStrip: true,
+    capWA: null, capIG: null, grounding: null,
+  };
+  p.recipe = pickRecipe({ scene: 'auto', kind: 'component', recent: s.recent });
+  p.recipeKind = 'component';
+  return p;
+}
+function normalizePost(p) {
+  const d = newPost();
+  for (const k of Object.keys(d)) if (!(k in p)) p[k] = d[k];
+  if (!Array.isArray(p.prod)) p.prod = [];
+  if (!Array.isArray(p.bgPrev)) p.bgPrev = [];
+  return p;
+}
+
+const saveSettings = debounce(() => kvSet('settings', state.settings).catch((e) => console.warn(e)), 300);
+const saveDraft = debounce(() => kvSet('draft', state.post).catch((e) => console.warn(e)), 450);
+function changed({ render = true } = {}) { saveDraft(); if (render) scheduleRender(); else updateCaption(); }
+
+// ---------- Nesne URL'leri (küçük resimler için)
+function objUrl(group, blob) {
+  const u = URL.createObjectURL(blob);
+  (state.urls[group] ||= []).push(u);
+  return u;
+}
+function revokeUrls(group) { (state.urls[group] || []).forEach((u) => URL.revokeObjectURL(u)); state.urls[group] = []; }
+
+// ---------- Bildirim
+let toastTimer = 0;
+function toast(msg, { action = null, timeout = 4500, kind = '' } = {}) {
+  const t = $('#toast');
+  clearTimeout(toastTimer);
+  t.className = `toast ${kind}`;
+  t.replaceChildren(el('span', { text: msg }));
+  if (action) t.append(el('button', { type: 'button', onclick: () => { hideToast(); action.fn(); } }, action.label));
+  try { if (t.matches(':popover-open')) t.hidePopover(); t.showPopover(); } catch { /* popover yok */ }
+  requestAnimationFrame(() => t.classList.add('show'));
+  if (timeout) toastTimer = setTimeout(hideToast, timeout);
+}
+function hideToast() {
+  const t = $('#toast');
+  t.classList.remove('show');
+  setTimeout(() => { try { if (!t.classList.contains('show')) t.hidePopover(); } catch { /* yok */ } }, 220);
+}
+function showError(e) {
+  console.error(e);
+  const code = e?.code;
+  let action = null;
+  if (code === 'auth' || code === 'model') action = { label: 'Ayarlar', fn: () => openSettings('gemini') };
+  if (code === 'billing') action = { label: 'Gemini uygulamasına geç', fn: () => setEngine('app') };
+  toast(e?.message || String(e), { kind: 'err', timeout: 10000, action });
+}
+function needKey(msg) {
+  toast(msg, { action: { label: 'Anahtar ekle', fn: () => openSettings('gemini') }, timeout: 8000 });
+}
+
+// ---------- Meşgul durumu ve üretim katmanı
+function busy(d) {
+  state.busy = Math.max(0, state.busy + d);
+  const on = state.busy > 0;
+  document.body.dataset.busy = on ? '1' : '';
+  $$('[data-action="primary"]').forEach((b) => b.setAttribute('aria-busy', String(on)));
+}
+function showGen(text, cancellable = false) {
+  $('#genStatus').hidden = false;
+  $('#genText').textContent = text;
+  $('#btnCancel').hidden = !cancellable;
+}
+function hideGen() { $('#genStatus').hidden = true; }
+function flash() {
+  const w = $('#canvasWrap');
+  w.classList.remove('flash'); void w.offsetWidth; w.classList.add('flash');
+}
+function showPane(p) {
+  document.body.dataset.pane = p;
+  $$('.panes [data-pane]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.pane === p)));
+  if (matchMedia('(max-width: 979px)').matches) window.scrollTo({ top: 0, behavior: 'instant' in window ? 'instant' : 'auto' });
+}
+
+// ---------- Görsel oluşturma ve dışa aktarma
+let renderQueued = false;
+function scheduleRender() {
+  if (renderQueued) return;
+  renderQueued = true;
+  requestAnimationFrame(() => { renderQueued = false; renderNow(); });
+}
+async function renderNow() {
+  const p = state.post, s = state.settings, st = curStore();
+  const safe = (pr) => Promise.resolve(pr).catch(() => null);
+  const [bg, prod, sq, wd] = await Promise.all([
+    safe(p.bg ? bitmapOf(p.bg) : null), safe(p.prod[0] ? bitmapOf(p.prod[0].blob) : null),
+    safe(st?.logoSquare ? bitmapOf(st.logoSquare) : null), safe(st?.logoWide ? bitmapOf(st.logoWide) : null),
+  ]);
+  state.composer.render({ bg, prod, post: p, store: st, logos: { square: sq, wide: wd }, settings: s });
+  state.renderVer++;
+  updateCaption();
+  updateStamp();
+  updateCTA();
+  invalidateExport();
+}
+function invalidateExport() {
+  state.exportBlob = null;
+  clearTimeout(state.exportTimer);
+  state.exportTimer = setTimeout(() => { exportBlob().catch(() => {}); }, 800);
+}
+async function exportBlob() {
+  if (state.exportBlob) return state.exportBlob;
+  const ver = state.renderVer;
+  const b = await state.composer.toBlob(state.settings.exportType || 'image/jpeg', 0.92);
+  if (ver === state.renderVer) state.exportBlob = b;
+  return b;
+}
+function fileName(ext) {
+  const p = state.post;
+  const d = new Date();
+  const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}-${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}`;
+  const e = ext || ((state.settings.exportType || '').includes('png') ? 'png' : 'jpg');
+  return `${slugify(state.settings.channel || 'firsat', 16)}-${slugify(p.t1 || p.name || 'firsat', 36)}-${stamp}.${e}`;
+}
+const imageSig = (p) => JSON.stringify({
+  n: p.name, r: p.recipe, me: p.useMe, m: p.mode, a: p.aspect, x: p.extra, pr: p.prod.map((x) => x.id),
+  ...(p.mode === 'full' ? { t1: p.t1, t2: p.t2, pz: p.price, pl: pillText(p), st: p.storeId, sk: p.stock, cl: p.callout, th: p.theme } : {}),
+});
+
+// ---------- Metin
+function captionFor(pl) {
+  const m = pl === 'wa' ? state.post.capWA : state.post.capIG;
+  return m ?? buildCaption(state.post, state.settings, pl);
+}
+function updateCaption() {
+  const pl = state.capTab;
+  const text = captionFor(pl);
+  $('#capView').innerHTML = captionHTML(text, pl);
+  $('#tabWA').setAttribute('aria-selected', String(pl === 'wa'));
+  $('#tabIG').setAttribute('aria-selected', String(pl === 'ig'));
+  $('#capView').setAttribute('aria-labelledby', pl === 'wa' ? 'tabWA' : 'tabIG');
+  const manual = (pl === 'wa' ? state.post.capWA : state.post.capIG) != null;
+  $('#capManual').hidden = !manual;
+  $('#btnCapAuto').hidden = !manual;
+  if (!$('#capEditWrap').hidden && document.activeElement !== $('#capEdit')) $('#capEdit').value = text;
+}
+
+// ---------- Form senkronu
+function fillSelect(sel, items, value) {
+  sel.replaceChildren(...items.map(([v, t]) => new Option(t, v)));
+  if (value != null) sel.value = String(value);
+}
+function setSeg(sel, value) {
+  $$(`${sel} [data-v]`).forEach((b) => b.setAttribute('aria-checked', String(b.dataset.v === String(value))));
+}
+function renderHeadlines() {
+  const hs = state.settings.headlines.length ? state.settings.headlines : HEADLINES;
+  const cur = state.post.headline && !hs.includes(state.post.headline) ? [state.post.headline, ...hs] : hs;
+  fillSelect($('#fHeadline'), cur.map((h) => [h, h]), state.post.headline || hs[0]);
+}
+function renderStoreChips() {
+  const wrap = $('#storeChips');
+  wrap.replaceChildren(...STORE_ORDER.map((id) => {
+    const st = state.settings.stores[id];
+    return el('button', { type: 'button', class: 'chip', role: 'radio', 'aria-checked': String(state.post.storeId === id), 'data-id': id, style: `--c:${st.color}` }, [el('span', { class: 'dot' }), st.name]);
+  }));
+}
+function renderSceneChips() {
+  $('#sceneChips').replaceChildren(...SCENES.map((sc) => el('button', { type: 'button', class: 'chip', role: 'radio', 'aria-checked': String(state.post.scene === sc.id), 'data-id': sc.id, title: sc.hint }, sc.name)));
+}
+function renderThemeSeg() {
+  $('#themeSeg').replaceChildren(...THEMES.map((t) => el('button', { type: 'button', role: 'radio', 'data-v': t.id, 'aria-checked': String(state.post.theme === t.id) }, t.name)));
+}
+function ensureRecipe() {
+  const p = state.post;
+  if (!p.recipe || !p.recipe.scene) { p.recipe = pickRecipe({ scene: p.scene, kind: kindOf(), recent: state.settings.recent }); p.recipeKind = kindOf(); }
+  return p.recipe;
+}
+function renderStyle() {
+  const p = state.post;
+  const r = ensureRecipe();
+  const sceneName = SCENES.find((x) => x.id === r.scene)?.name || '';
+  $('#styleSum').textContent = `${p.scene === 'auto' ? `${sceneName}: ` : ''}${recipeSummary(r)}`;
+  const wrap = $('#styleSelects');
+  wrap.replaceChildren();
+  for (const dim of dimsFor(r.scene)) {
+    const opts = optionsFor(dim, r.scene, kindOf());
+    const sel = el('select', { id: `sty-${dim}`, 'data-dim': dim });
+    for (const o of opts) sel.append(new Option(o.tr, o.id));
+    sel.value = r[dim] || '';
+    wrap.append(el('div', { class: 'field' }, [el('label', { for: `sty-${dim}` }, DIMS[dim].label), sel]));
+  }
+  const showMe = r.scene === 'pose';
+  $('#useMeRow').hidden = !showMe;
+  $('#useMeText').textContent = state.settings.person.length ? 'Beni görsele koy' : "Beni görsele koy (Ayarlar'dan fotoğrafını ekle)";
+}
+function renderLines() {
+  for (const [key, listId] of [['highs', '#linesHigh'], ['coms', '#linesCom']]) {
+    $(listId).replaceChildren(...state.post[key].map((ln, i) => el('li', { class: 'line' }, [
+      el('button', { type: 'button', class: 'emo', 'data-list': key, 'data-i': i, 'aria-label': 'Emoji seç' }, ln.e || '·'),
+      el('input', { type: 'text', value: ln.t, 'data-list': key, 'data-i': i, 'aria-label': key === 'highs' ? 'Fiyat notu' : 'Kısa yorum' }),
+      el('button', { type: 'button', class: 'icon-btn', 'data-del': '1', 'data-list': key, 'data-i': i, 'aria-label': 'Satırı sil' }, icon('i-x')),
+    ])));
+  }
+}
+function renderQuickChips() {
+  const mk = (arr, list) => arr.map((c, i) => el('button', { type: 'button', class: 'chip add', 'data-list': list, 'data-i': i }, `+ ${c.e} ${c.t}`));
+  $('#chipsHigh').replaceChildren(...mk(HIGH_CHIPS, 'highs'));
+  $('#chipsCom').replaceChildren(...mk(COM_CHIPS, 'coms'));
+}
+function renderSuggestions() {
+  $('#chipsSuggest').replaceChildren(...state.suggestions.map((t, i) => el('button', { type: 'button', class: 'chip sugg', 'data-i': i }, `+ 😎 ${t}`)));
+}
+function renderProdThumbs() {
+  revokeUrls('prod');
+  const kids = state.post.prod.map((x, i) => el('div', { class: 'thumb' }, [
+    el('img', { src: objUrl('prod', x.blob), alt: `Ürün görseli ${i + 1}` }),
+    el('button', { type: 'button', class: 'x', 'data-i': i, 'aria-label': 'Görseli kaldır' }, icon('i-x')),
+  ]));
+  if (state.post.prod.length < 6) kids.push(el('button', { type: 'button', class: 'thumb-add', 'data-add': '1', 'aria-label': 'Ürün görseli ekle' }, icon('i-plus')));
+  $('#prodThumbs').replaceChildren(...kids);
+}
+function updateStamp() {
+  const p = state.post;
+  const pct = discount(p.price, p.old);
+  const st = $('#discStamp');
+  if (pct) {
+    const txt = `%${pct}`;
+    if (st.dataset.v !== txt) {
+      st.dataset.v = txt;
+      st.replaceChildren(document.createTextNode(txt), el('small', {}, 'indirim'));
+      st.hidden = false;
+      st.classList.remove('hit'); void st.offsetWidth; st.classList.add('hit');
+    }
+  } else { st.hidden = true; st.dataset.v = ''; }
+  const autoOpt = $('#fLabel option[value="auto"]');
+  if (autoOpt) autoOpt.textContent = `Otomatik (${autoLabel(pct)})`;
+}
+function updateMarket() {
+  const p = state.post;
+  setSeg('#marketSeg', p.marketType);
+  const cmp = compareLine(p);
+  const h = $('#marketHint');
+  if (cmp) h.textContent = `Metne eklenecek: ${cmp.e} ${cmp.t}`;
+  else if (p.market && p.price && p.market <= p.price) h.textContent = 'Karşılaştırma fiyatı güncel fiyattan yüksek olmalı; satır eklenmedi.';
+  else h.textContent = 'Piyasa ya da parça parça toplama fiyatını yazarsan metne "Piyasanın ~3.000 TL Altında" gibi bir satır eklenir.';
+}
+function updateAff() {
+  const p = state.post, s = state.settings, st = curStore();
+  const row = $('#affRow');
+  if (!st) { row.hidden = true; return; }
+  row.hidden = false;
+  const stateEl = $('#affState');
+  const conv = p.link ? convertAffiliate(p.link, p.storeId, st, s) : null;
+  const status = p.link ? affiliateStatus(p.link, p.storeId, st, s).state : 'none';
+  stateEl.dataset.s = status;
+  stateEl.hidden = status === 'none';
+  stateEl.textContent = status === 'aff' ? `Destekli ${st.name} linki görünüyor.`
+    : status === 'plain' ? 'Bu link destekli görünmüyor: bu haliyle komisyon almayabilirsin.'
+      : status === 'unknown' ? "Bu mağaza için destekli link kontrolü tanımlı değil (Ayarlar → Mağazalar)." : '';
+  $('#btnAffConvert').hidden = !(conv && conv !== p.link && status !== 'aff');
+  $('#btnAffOpen').hidden = !(p.link && status === 'plain' && isTouch());
+  $('#btnAffPanel').hidden = !(st.panel && status !== 'aff');
+  $('#affHow').textContent = status === 'aff' ? '' : st.howTo || '';
+  $('#affHow').hidden = status === 'aff';
+}
+function updateEngine() {
+  const s = state.settings;
+  setSeg('#engineSeg', s.engine);
+  setSeg('#sEngineSeg', s.engine);
+  const app = s.engine === 'app';
+  $('#btnGenText').textContent = app ? "Gemini'de oluştur" : 'Görsel oluştur';
+  $('#btnRefs').hidden = !(app && !isTouch());
+  $('#btnCopyImg').hidden = isTouch();
+  $('#engineHint').textContent = app
+    ? (isTouch()
+      ? "İstem ve referans görseller Gemini uygulamana gider (Plus aboneliğin, ek ücret yok). Çıkan görselde Paylaş → Fırsat Stüdyosu'nu seç; yazılar ve fiyat otomatik basılır."
+      : "İstem panoya kopyalanır ve Gemini açılır. Çıkan görsele sağ tıklayıp 'Resmi kopyala' de, sonra burada Ctrl+V'ye bas ya da görseli önizlemeye sürükle.")
+    : (s.apiKey ? 'Görsel Gemini API ile otomatik üretilir (görsel başına ücretlendirilir).' : "API anahtarı yok: Ayarlar'dan ekle ya da Gemini uygulamasını seç.");
+}
+function updateModeHint() {
+  setSeg('#modeSeg', state.post.mode);
+  $('#modeHint').textContent = state.post.mode === 'full'
+    ? 'Yazıları da Gemini çizer. Fiyat değişirse görseli yeniden oluşturman gerekir; harfleri ve rakamları kontrol et.'
+    : 'Gemini yalnızca fotoğrafı çizer; ürün adı, fiyat ve taksit yazılarını uygulama hatasız basar. Fiyatı değiştirince görsel anında güncellenir.';
+}
+function updateBgTools() {
+  const p = state.post;
+  $('#bgTools').hidden = !p.bg && !p.bgPrev.length;
+  $('#btnUndoBg').hidden = !p.bgPrev.length;
+  $('#btnClearBg').hidden = !p.bg;
+  $('#refineRow').hidden = !(p.bg && p.bgSource === 'ai' && state.settings.apiKey);
+}
+function updateWaitNote() {
+  const p = state.post;
+  const waiting = p.awaiting && !p.bg && Date.now() - p.awaiting < AWAIT_MS;
+  $('#waitNote').hidden = !waiting;
+  if (waiting) {
+    $('#waitNote').textContent = isTouch()
+      ? "Gemini'de görsel bekleniyor. Çıkan görselde Paylaş → Fırsat Stüdyosu'nu seç ya da aşağıdan 'Gemini görselini ekle'ye bas."
+      : "Gemini'de görsel bekleniyor. Görsele sağ tıklayıp 'Resmi kopyala' de ve burada Ctrl+V'ye bas ya da görseli buraya sürükle.";
+  }
+}
+function primaryState() {
+  const p = state.post, s = state.settings;
+  if (p.bg) return { label: "WhatsApp'ta paylaş", act: 'share' };
+  if (s.engine === 'api') return { label: 'Tek tıkla hazırla', act: 'prepare' };
+  if (p.awaiting && Date.now() - p.awaiting < AWAIT_MS) return { label: 'Görseli ekle', act: 'addbg' };
+  return { label: "Gemini'de oluştur", act: 'gemini' };
+}
+function updateCTA() {
+  const ps = primaryState();
+  $$('[data-action="primary"] .cta-text').forEach((n) => { n.textContent = ps.label; });
+  $$('[data-action="primary"] use').forEach((u) => u.setAttribute('href', ps.act === 'share' ? '#i-share' : ps.act === 'gemini' ? '#i-send' : ps.act === 'addbg' ? '#i-image' : '#i-bolt'));
+  updateWaitNote();
+}
+function updateSources() {
+  const g = state.post.grounding;
+  const box = $('#sources');
+  if (!g || (!g.html && !g.links?.length)) { box.hidden = true; box.replaceChildren(); return; }
+  box.hidden = false;
+  const kids = [el('span', { text: 'Gemini şu kaynaklara baktı:' })];
+  if (g.links?.length) kids.push(el('ul', {}, g.links.map((l) => el('li', {}, el('a', { href: l.uri, target: '_blank', rel: 'noopener' }, l.title || l.uri)))));
+  if (g.html) { const f = el('iframe', { sandbox: 'allow-popups allow-popups-to-escape-sandbox', title: 'Google arama önerileri' }); f.srcdoc = g.html; kids.push(f); }
+  box.replaceChildren(...kids);
+}
+function updateSetupCard() {
+  const s = state.settings;
+  $('#setupCard').hidden = s.setupDismissed || (s.person.length > 0 && s.apiKey);
+}
+
+function syncForm() {
+  const p = state.post;
+  $('#fLink').value = p.link;
+  $('#fName').value = p.name;
+  $('#fPrice').value = p.price ? fmtPrice(p.price) : '';
+  $('#fOld').value = p.old ? fmtPrice(p.old) : '';
+  $('#fMarket').value = p.market ? fmtPrice(p.market) : '';
+  const ts = TAKSITS.includes(+p.taksit) ? TAKSITS : [...TAKSITS, +p.taksit].sort((a, b) => a - b);
+  fillSelect($('#fTaksit'), ts.map((n) => [n, n ? `${n} taksit` : 'Yok']), p.taksit || 0);
+  fillSelect($('#fLabel'), [['auto', 'Otomatik'], ...LABELS.map((l) => [l, l])], p.label || 'auto');
+  $('#fMobile').checked = !!p.mobileOnly;
+  renderHeadlines();
+  $('#fT1').value = p.t1;
+  $('#fT2').value = p.t2;
+  $('#fUseMe').checked = !!p.useMe;
+  $('#fSearch').checked = !!p.search;
+  $('#fPill').value = p.pill;
+  $('#fPill').placeholder = p.taksit > 1 ? `Peşin Fiyatına ${p.taksit} Taksit!` : 'Örn. Sepette %10 İndirim!';
+  $('#fStock').value = p.stock;
+  $('#fCallout').value = p.callout;
+  $('#fBadges').checked = p.badges !== false;
+  $('#fDisc').checked = !!p.discBadge;
+  $('#fOldImg').checked = !!p.oldOnImg;
+  $('#fStrip').checked = p.mobileStrip !== false;
+  $('#fExtra').value = p.extra;
+  renderStoreChips();
+  renderSceneChips();
+  renderThemeSeg();
+  renderStyle();
+  setSeg('#aspectSeg', p.aspect);
+  updateModeHint();
+  updateEngine();
+  renderLines();
+  renderSuggestions();
+  renderProdThumbs();
+  updateStamp();
+  updateMarket();
+  updateAff();
+  updateBgTools();
+  updateSources();
+  updateCTA();
+  $('#fillNote').hidden = true;
+}
+
+// ---------- Link ve mağaza
+function setLink(raw, { silent = false } = {}) {
+  const p = state.post, s = state.settings;
+  const url = String(raw || '').trim();
+  p.link = url;
+  const id = url ? detectStore(url, s.stores) : null;
+  if (id && id !== p.storeId) {
+    p.storeId = id;
+    if (!p.mobileTouched) p.mobileOnly = !!s.stores[id].mobileOnly;
+  }
+  if (p.storeId && url) {
+    const st = s.stores[p.storeId];
+    const conv = convertAffiliate(url, p.storeId, st, s);
+    if (conv && conv !== url && affiliateStatus(url, p.storeId, st, s).state !== 'aff') {
+      p.link = conv;
+      if (!silent) toast(p.storeId === 'amazon' ? 'Amazon linkine ortaklık etiketin eklendi.' : 'Link destekli linke çevrildi.');
+    }
+  }
+  $('#fLink').value = p.link;
+  $('#fMobile').checked = p.mobileOnly;
+  renderStoreChips();
+  updateAff();
+  changed();
+}
+async function pasteLink() {
+  let t = '';
+  try { t = await navigator.clipboard.readText(); } catch {
+    $('#fLink').focus();
+    toast('Panoya erişilemedi: kutuya uzun basıp Yapıştır\'ı seç.');
+    return;
+  }
+  const url = extractUrl(t) || t.trim();
+  if (!url) { toast('Panoda link yok.'); return; }
+  setLink(url);
+  const hint = cleanShareText(t, url);
+  if (hint && !state.post.name) { state.post.name = hint; applyAutoTitles(); $('#fName').value = hint; changed(); }
+}
+function applyAutoTitles(force = false) {
+  const p = state.post;
+  if (!force && !p.titlesAuto) return;
+  const [a, b] = splitTitle(p.name);
+  p.t1 = a; p.t2 = b; p.titlesAuto = true;
+  $('#fT1').value = a; $('#fT2').value = b;
+}
+function maybeAdaptRecipe() {
+  const p = state.post;
+  const kind = kindOf();
+  if (p.scene !== 'auto' || p.bg || p.recipeTouched || p.awaiting || kind === p.recipeKind) return;
+  const keep = { ...p.recipe };
+  delete keep.scene; delete keep.pose;
+  p.recipe = pickRecipe({ scene: 'auto', kind, recent: state.settings.recent, keep });
+  p.recipeKind = kind;
+  renderStyle();
+}
+const adaptSoon = debounce(maybeAdaptRecipe, 700);
+function consumeRecipe() {
+  const s = state.settings, p = state.post;
+  const sig = JSON.stringify(p.recipe);
+  s.recent = [p.recipe, ...s.recent.filter((r) => JSON.stringify(r) !== sig)].slice(0, 12);
+  s.lastTheme = p.theme;
+  saveSettings();
+}
+
+// ---------- Görseller (ürün, arka plan)
+async function addProductImages(files, { silent = false } = {}) {
+  const list = [...files].filter(isImageFile).slice(0, 8);
+  for (const f of list) {
+    let blob = f;
+    try { blob = await normalizeImage(f, { max: 1600, keepAlpha: /png|webp/.test(f.type) }); } catch { /* olduğu gibi */ }
+    state.post.prod.push({ id: uid(), blob });
+  }
+  state.post.prod = state.post.prod.slice(-6);
+  renderProdThumbs();
+  changed();
+  if (!silent && list.length) toast(list.length > 1 ? `${list.length} ürün görseli eklendi.` : 'Ürün görseli eklendi.');
+}
+async function setBg(fileOrBlob, source = 'own') {
+  const p = state.post;
+  let blob = fileOrBlob;
+  try { blob = await normalizeImage(fileOrBlob, { max: 2048, type: 'image/jpeg', quality: 0.92 }); } catch { /* olduğu gibi */ }
+  if (p.bg) p.bgPrev = [p.bg, ...p.bgPrev].slice(0, 4);
+  p.bg = blob;
+  p.bgSource = source;
+  p.awaiting = 0;
+  p.bgSig = imageSig(p);
+  saveDraft();
+  updateBgTools();
+  await renderNow();
+  showPane('preview');
+  flash();
+  saveHistory().catch(() => {});
+}
+function chooseImageUse(blob) {
+  const dlg = $('#dlgImg');
+  state.pendingImg = blob;
+  revokeUrls('choice');
+  $('#imgChoicePrev').src = objUrl('choice', blob);
+  dlg.showModal();
+}
+
+// ---------- Gemini uygulaması akışı (Plus)
+function handoff() {
+  const p = state.post, s = state.settings, store = curStore();
+  const r = ensureRecipe();
+  const hasMe = r.scene === 'pose' && p.useMe && s.person.length > 0;
+  const files = [];
+  const ext = (b) => (/png/.test(b.type) ? 'png' : /webp/.test(b.type) ? 'webp' : 'jpg');
+  p.prod.slice(0, 6).forEach((x, i) => files.push(new File([x.blob], `urun-${i + 1}.${ext(x.blob)}`, { type: x.blob.type || 'image/jpeg' })));
+  if (hasMe) s.person.slice(0, 3).forEach((b, i) => files.push(new File([b], `ben-${i + 1}.${ext(b)}`, { type: b.type || 'image/jpeg' })));
+  const hasLogo = p.mode === 'full' && !!store?.logoSquare;
+  if (hasLogo) files.push(new File([store.logoSquare], `logo.${ext(store.logoSquare)}`, { type: store.logoSquare.type || 'image/png' }));
+  const prompt = buildImagePrompt({ post: p, store, settings: s, recipe: r, scene: r.scene, hasMe, prodCount: Math.min(6, p.prod.length), useSearch: p.search && !p.prod.length, hasLogo, hasStyle: false, target: 'app' });
+  return { files, prompt, hasMe };
+}
+async function sendToGemini() {
+  const p = state.post, s = state.settings;
+  if (!p.name && !p.t1) {
+    if (p.link && s.apiKey) {
+      const ok = await fillFromLink();
+      if (ok) toast("Bilgiler dolduruldu. Şimdi Gemini'de görsel oluştur'a bas.", { timeout: 7000 });
+      return;
+    }
+    toast('Önce ürün adını yaz.');
+    showPane('edit');
+    $('#fName').focus();
+    return;
+  }
+  if (!p.t1 && !p.t2) applyAutoTitles(true);
+  const { files, prompt } = handoff();
+  await copyText(prompt);
+  p.awaiting = Date.now();
+  consumeRecipe();
+  saveDraft();
+  updateCTA();
+  if (isTouch() && navigator.share) {
+    try {
+      const ok = await shareFiles({ files, text: prompt });
+      if (ok) {
+        toast("Listeden Gemini'yi seç ve gönder. İstem panoda da var. Görsel çıkınca Paylaş → Fırsat Stüdyosu.", { timeout: 10000 });
+        return;
+      }
+    } catch (e) {
+      if (e?.name === 'AbortError') { toast('Paylaşım kapatıldı. İstem panoda; Gemini\'ye yapıştırabilirsin.'); return; }
+      console.warn(e);
+    }
+  }
+  window.open('https://gemini.google.com/app', '_blank', 'noopener');
+  toast(files.length
+    ? `İstem kopyalandı. Gemini'ye yapıştır ve ${files.length} referans görseli ekle.`
+    : "İstem kopyalandı. Gemini'ye yapıştırıp gönder.", { timeout: 12000, action: files.length ? { label: 'Referansları indir', fn: downloadRefs } : null });
+}
+function downloadRefs() {
+  const { files } = handoff();
+  if (!files.length) { toast('İndirilecek referans görsel yok.'); return; }
+  files.forEach((f, i) => setTimeout(() => downloadBlob(f, f.name), i * 350));
+}
+async function copyPrompt() {
+  const p = state.post;
+  if (!p.name && !p.t1) { toast('Önce ürün adını yaz.'); return; }
+  const { prompt } = handoff();
+  await copyText(prompt);
+  toast("İstem kopyalandı.", { action: { label: "Gemini'yi aç", fn: () => window.open('https://gemini.google.com/app', '_blank', 'noopener') }, timeout: 8000 });
+}
+
+// ---------- Gemini API akışı (isteğe bağlı)
+async function toInline(blob, { alpha = false } = {}) {
+  let b = blob;
+  try { b = await normalizeImage(blob, { max: 1536, keepAlpha: alpha }); } catch { /* olduğu gibi */ }
+  return { mime: b.type || 'image/jpeg', b64: await blobToBase64(b) };
+}
+async function generateImageApi({ refine = '', nested = false } = {}) {
+  const p = state.post, s = state.settings, store = curStore();
+  if (!s.apiKey) { needKey('Otomatik görsel için Gemini API anahtarı gerekiyor.'); return false; }
+  if (!refine && !p.name && !p.t1) { toast('Önce ürün adını yaz.'); return false; }
+  const r = ensureRecipe();
+  const hasMe = r.scene === 'pose' && p.useMe && s.person.length > 0;
+  const refs = [];
+  if (refine) {
+    if (!p.bg) { toast('Düzeltilecek görsel yok.'); return false; }
+    refs.push({ label: 'Image to edit:', blob: p.bg });
+    if (hasMe) s.person.slice(0, 2).forEach((b, i) => refs.push({ label: `Character reference photo ${i + 1} (keep this identity):`, blob: b }));
+  } else {
+    p.prod.slice(0, 6).forEach((x, i) => refs.push({ label: `Product reference image ${i + 1}:`, blob: x.blob }));
+    if (hasMe) s.person.slice(0, 4).forEach((b, i) => refs.push({ label: `Character reference photo ${i + 1} — the man to depict:`, blob: b }));
+    if (p.mode === 'full' && store?.logoSquare) refs.push({ label: 'Store logo (use it unchanged in the top-left badge):', blob: store.logoSquare, alpha: true });
+    if (s.style) refs.push({ label: 'Style reference (color grading only):', blob: s.style });
+  }
+  const useSearch = !refine && p.search && p.prod.length === 0;
+  const prompt = refine
+    ? buildRefinePrompt({ instruction: refine, mode: p.mode, hasMe })
+    : buildImagePrompt({ post: p, store, settings: s, recipe: r, scene: r.scene, hasMe, prodCount: Math.min(6, p.prod.length), useSearch, hasLogo: p.mode === 'full' && !!store?.logoSquare, hasStyle: !!s.style, target: 'api' });
+  const ctrl = new AbortController();
+  state.abort = ctrl;
+  if (!nested) busy(1);
+  showGen(refine ? 'Gemini düzeltmeyi uyguluyor…' : 'Gemini görseli çiziyor… (genelde 15–45 sn)', true);
+  try {
+    const inline = await Promise.all(refs.map(async (x) => ({ label: x.label, ...(await toInline(x.blob, { alpha: !!x.alpha })) })));
+    const res = await G.generateImage({ key: s.apiKey, model: s.imageModel || G.IMAGE_FALLBACKS[0], prompt, refs: inline, aspect: p.aspect, size: s.imageSize, search: useSearch, signal: ctrl.signal, onStatus: (t) => showGen(t, true) });
+    let blob = res.blob;
+    try { blob = await normalizeImage(res.blob, { max: 2048, type: 'image/jpeg', quality: 0.92 }); } catch { /* olduğu gibi */ }
+    if (p.bg) p.bgPrev = [p.bg, ...p.bgPrev].slice(0, 4);
+    p.bg = blob; p.bgSource = 'ai'; p.awaiting = 0; p.bgSig = imageSig(p); p.grounding = res.grounding;
+    if (!refine) consumeRecipe();
+    saveDraft();
+    updateSources();
+    updateBgTools();
+    await renderNow();
+    if (!nested) { showPane('preview'); flash(); toast(refine ? 'Düzeltme uygulandı.' : 'Görsel hazır.'); saveHistory().catch(() => {}); }
+    return true;
+  } catch (e) {
+    if (e?.code !== 'cancelled') showError(e);
+    return false;
+  } finally {
+    hideGen();
+    state.abort = null;
+    if (!nested) busy(-1);
+  }
+}
+async function prepareApi() {
+  const p = state.post, s = state.settings;
+  if (!p.link && !p.name) { toast('Önce linki yapıştır ya da ürün adını yaz.'); showPane('edit'); $('#fLink').focus(); return; }
+  if (state.busy) return;
+  busy(1);
+  try {
+    if (s.apiKey && p.link && (!p.name || !p.price)) { showGen('Ürün bilgileri okunuyor…'); await fillFromLink({ quiet: true }); }
+    if (!p.name && !p.t1) { toast('Ürün adı bulunamadı. Adı yazıp tekrar dene.', { kind: 'err' }); showPane('edit'); $('#fName').focus(); return; }
+    if (!p.t1 && !p.t2) applyAutoTitles(true);
+    if (s.apiKey && (!p.bg || (p.bgSource === 'ai' && p.bgSig !== imageSig(p)))) await generateImageApi({ nested: true });
+    await renderNow();
+    await saveHistory();
+    showPane('preview');
+    flash();
+    if (s.apiKey) toast('Paylaşım hazır.');
+    else needKey('Paylaşım şablon görselle hazır. Fotoğraflı görsel için API anahtarı ekle ya da Gemini uygulamasını seç.');
+  } catch (e) {
+    showError(e);
+  } finally {
+    hideGen();
+    busy(-1);
+  }
+}
+
+function showFillNote(text, kind = '') {
+  const n = $('#fillNote');
+  n.hidden = !text;
+  n.dataset.k = kind;
+  n.textContent = text || '';
+}
+function applyExtraction(d, source) {
+  const p = state.post;
+  const notes = [];
+  const num = (v) => { const n = typeof v === 'number' ? v : parsePrice(v); return n && n > 0 ? n : null; };
+  const name = str(d.urun_adi);
+  if (name) p.name = name;
+  const cat = str(d.kategori);
+  if (cat) p.category = cat;
+  const t1 = str(d.gorsel_baslik_1), t2 = str(d.gorsel_baslik_2);
+  if ((t1 || t2) && (p.titlesAuto || (!p.t1 && !p.t2))) { p.t1 = t1 || p.t1; p.t2 = t2 || p.t2; p.titlesAuto = false; }
+  else if (name && p.titlesAuto) applyAutoTitles(true);
+  const trust = source === 'shot';
+  const np = num(d.guncel_fiyat), op = num(d.eski_fiyat), tk = num(d.taksit);
+  if (np) {
+    if (!p.price || trust) p.price = np;
+    else if (Math.abs(np - p.price) / p.price > 0.01) notes.push(`Sayfada ${fmtPrice(np)} TL görünüyor; senin yazdığın ${fmtPrice(p.price)} TL korundu.`);
+  }
+  if (op && op > (p.price || 0) && (!p.old || trust)) p.old = op;
+  if (tk && tk > 1 && tk <= 36 && (!p.taksit || trust)) p.taksit = Math.round(tk);
+  if (str(d.gorunum)) p.appearance = str(d.gorunum);
+  const sugg = Array.isArray(d.yorumlar) ? d.yorumlar.map(str).filter(Boolean).slice(0, 5) : [];
+  if (sugg.length) state.suggestions = sugg;
+  syncForm();
+  maybeAdaptRecipe();
+  changed();
+  showFillNote([source === 'shot' ? 'Bilgiler ekran görüntüsünden dolduruldu.' : 'Bilgiler linkten dolduruldu.', 'Fiyatları kontrol et.', ...notes].join(' '), 'ok');
+}
+async function fillFromLink({ quiet = false } = {}) {
+  const p = state.post, s = state.settings, st = curStore();
+  if (!s.apiKey) { needKey('Linkten doldurmak için ücretsiz Gemini API anahtarı ekle.'); return false; }
+  if (!p.link && !p.name) { toast('Önce linki yapıştır.'); $('#fLink').focus(); return false; }
+  const btn = $('#btnFillLink');
+  btn.setAttribute('aria-busy', 'true');
+  showFillNote('Gemini linki okuyor…', 'busy');
+  try {
+    const res = await G.generateText({
+      key: s.apiKey, model: s.textModel,
+      parts: [{ text: buildExtractPrompt({ url: p.link, hint: p.name, storeName: st?.name }) }],
+      tools: p.link ? [{ url_context: {} }, { google_search: {} }] : [{ google_search: {} }],
+      onStatus: (t) => showFillNote(t, 'busy'),
+    });
+    const data = G.parseJSONLoose(res.text);
+    if (!data || typeof data !== 'object' || Array.isArray(data)) throw new G.GeminiError('parse', 'Ürün bilgisi okunamadı. Ürün adını yazıp tekrar dene ya da ekran görüntüsünden doldur.');
+    applyExtraction(data, 'link');
+    if (res.grounding) { p.grounding = res.grounding; updateSources(); }
+    return true;
+  } catch (e) {
+    showFillNote(e.message, 'err');
+    if (!quiet) showError(e);
+    return false;
+  } finally {
+    btn.setAttribute('aria-busy', 'false');
+  }
+}
+async function fillFromShot(file) {
+  const p = state.post, s = state.settings, st = curStore();
+  if (!s.apiKey) { needKey('Ekran görüntüsünden doldurmak için ücretsiz Gemini API anahtarı ekle.'); return; }
+  const btn = $('#btnFillShot');
+  btn.setAttribute('aria-busy', 'true');
+  showFillNote('Gemini ekran görüntüsünü okuyor…', 'busy');
+  try {
+    const img = await toInline(file);
+    const res = await G.generateText({
+      key: s.apiKey, model: s.textModel,
+      parts: [{ text: buildExtractPrompt({ shot: true, url: p.link, hint: p.name, storeName: st?.name }) }, { inline_data: { mime_type: img.mime, data: img.b64 } }],
+      onStatus: (t) => showFillNote(t, 'busy'),
+    });
+    const data = G.parseJSONLoose(res.text);
+    if (!data || typeof data !== 'object' || Array.isArray(data)) throw new G.GeminiError('parse', 'Ekran görüntüsünden bilgi okunamadı. Ürün adı ve fiyatın göründüğü bir görüntü dene.');
+    applyExtraction(data, 'shot');
+  } catch (e) {
+    showFillNote(e.message, 'err');
+    showError(e);
+  } finally {
+    btn.setAttribute('aria-busy', 'false');
+  }
+}
+async function suggestComments() {
+  const p = state.post, s = state.settings;
+  if (!s.apiKey) { needKey('Yorum önerisi için ücretsiz Gemini API anahtarı ekle.'); return; }
+  if (!p.name && !p.t1) { toast('Önce ürün adını yaz.'); return; }
+  const btn = $('#btnSuggest');
+  btn.setAttribute('aria-busy', 'true');
+  try {
+    const res = await G.generateText({ key: s.apiKey, model: s.textModel, parts: [{ text: buildCommentsPrompt({ post: p, storeName: curStore()?.name, pct: discount(p.price, p.old) }) }] });
+    const arr = G.parseJSONLoose(res.text);
+    state.suggestions = Array.isArray(arr) ? arr.map(str).filter(Boolean).slice(0, 6) : [];
+    renderSuggestions();
+    if (!state.suggestions.length) toast('Öneri alınamadı, tekrar dene.');
+  } catch (e) { showError(e); } finally { btn.setAttribute('aria-busy', 'false'); }
+}
+async function aiTitles() {
+  const p = state.post, s = state.settings;
+  if (!p.name) { toast('Önce ürün adını yaz.'); return; }
+  if (!s.apiKey) { applyAutoTitles(true); changed(); toast('Başlıklar kuralla kısaltıldı. Daha iyi sonuç için API anahtarı ekleyebilirsin.'); return; }
+  const btn = $('#btnTitles');
+  btn.setAttribute('aria-busy', 'true');
+  try {
+    const res = await G.generateText({ key: s.apiKey, model: s.textModel, parts: [{ text: buildTitlesPrompt(p.name) }] });
+    const d = G.parseJSONLoose(res.text) || {};
+    const a = str(d.gorsel_baslik_1), b = str(d.gorsel_baslik_2);
+    if (!a && !b) throw new G.GeminiError('parse', 'Başlık üretilemedi, tekrar dene.');
+    p.t1 = a || p.t1; p.t2 = b || p.t2; p.titlesAuto = false;
+    $('#fT1').value = p.t1; $('#fT2').value = p.t2;
+    changed();
+  } catch (e) { showError(e); } finally { btn.setAttribute('aria-busy', 'false'); }
+}
+
+// ---------- Paylaşım
+async function shareWA() {
+  if (!hasContent()) { toast('Önce ürün bilgilerini gir.'); return; }
+  const text = captionFor('wa');
+  const blob = await exportBlob();
+  const file = new File([blob], fileName(), { type: blob.type });
+  try {
+    const ok = await shareFiles({ files: [file], text });
+    if (!ok) { downloadBlob(blob, file.name); await copyText(text); toast('Bu cihazda paylaşım menüsü yok: görsel indirildi, metin kopyalandı.'); }
+    saveHistory({ sharedAt: Date.now() }).catch(() => {});
+  } catch (e) { if (e?.name !== 'AbortError') showError(e); }
+}
+async function shareIG() {
+  if (!hasContent()) { toast('Önce ürün bilgilerini gir.'); return; }
+  const text = captionFor('ig');
+  const blob = await exportBlob();
+  const file = new File([blob], fileName(), { type: blob.type });
+  await copyText(text);
+  try {
+    const ok = await shareFiles({ files: [file] });
+    if (ok) toast('Instagram metni panoda: açıklamaya yapıştır.', { timeout: 7000 });
+    else { downloadBlob(blob, file.name); toast('Görsel indirildi, Instagram metni kopyalandı.'); }
+    saveHistory({ sharedAt: Date.now() }).catch(() => {});
+  } catch (e) { if (e?.name !== 'AbortError') showError(e); }
+}
+async function saveHistory(extra = {}) {
+  const p = state.post;
+  if (!hasContent()) return;
+  const image = await exportBlob();
+  const thumb = await makeThumb(image, 240);
+  const { bgPrev, ...rest } = p;
+  await histPut({
+    id: p.id, createdAt: p.createdAt, updatedAt: Date.now(), name: p.name || p.t1 || 'Adsız ürün', price: p.price, storeId: p.storeId,
+    thumb, image, post: { ...rest, bgPrev: [] }, captionWA: captionFor('wa'), captionIG: captionFor('ig'), ...extra,
+  });
+  await histPrune(60);
+}
+
+async function onPrimary() {
+  if (state.busy) return;
+  const ps = primaryState();
+  if (ps.act === 'share') return shareWA();
+  if (ps.act === 'addbg') return $('#fileBg').click();
+  if (ps.act === 'gemini') return sendToGemini();
+  return prepareApi();
+}
+function onGenButton() {
+  if (state.settings.engine === 'api') return generateImageApi();
+  return sendToGemini();
+}
+function setEngine(v) {
+  state.settings.engine = v;
+  saveSettings();
+  updateEngine();
+  updateCTA();
+}
+
+// ---------- Yeni / geçmiş
+function newPostFlow() {
+  const old = state.post;
+  const had = hasContent(old);
+  state.post = newPost();
+  state.suggestions = [];
+  syncForm();
+  renderNow();
+  saveDraft();
+  showPane('edit');
+  window.scrollTo({ top: 0 });
+  if (had) toast('Yeni paylaşım başladı.', { action: { label: 'Geri al', fn: () => { state.post = old; syncForm(); renderNow(); saveDraft(); } } });
+}
+async function openHistory() {
+  const dlg = $('#dlgHistory');
+  let items = [];
+  try { items = await histAll(); } catch (e) { showError(e); }
+  const render = (q = '') => {
+    revokeUrls('hist');
+    const ql = trLower(q.trim());
+    const list = items.filter((it) => !ql || trLower(it.name || '').includes(ql));
+    $('#histEmpty').hidden = list.length > 0;
+    if (!items.length) $('#histEmpty').textContent = 'Hazırladığın paylaşımlar burada birikir. Görsel hazır olduğunda ya da paylaştığında otomatik kaydedilir.';
+    else if (!list.length) $('#histEmpty').textContent = 'Bu aramayla eşleşen paylaşım yok.';
+    $('#histList').replaceChildren(...list.map((it) => {
+      const st = it.storeId ? state.settings.stores[it.storeId] : null;
+      return el('li', {}, [
+        el('img', { src: objUrl('hist', it.thumb || it.image), alt: '' }),
+        el('div', { class: 'meta' }, [
+          el('p', { class: 't', text: it.name }),
+          el('p', { class: 's', text: [st?.name, it.price ? `${fmtPrice(it.price)} TL` : '', fmtDate(it.updatedAt)].filter(Boolean).join(', ') }),
+          el('div', { class: 'btn-row' }, [
+            el('button', { type: 'button', class: 'btn small', 'data-h': 'open', 'data-id': it.id }, 'Aç'),
+            el('button', { type: 'button', class: 'btn small', 'data-h': 'share', 'data-id': it.id }, 'Paylaş'),
+            el('button', { type: 'button', class: 'btn small', 'data-h': 'del', 'data-id': it.id }, 'Sil'),
+          ]),
+        ]),
+      ]);
+    }));
+  };
+  render();
+  $('#histSearch').value = '';
+  $('#histSearch').oninput = (e) => render(e.target.value);
+  $('#histList').onclick = async (e) => {
+    const b = e.target.closest('[data-h]');
+    if (!b) return;
+    const it = items.find((x) => x.id === b.dataset.id);
+    if (!it) return;
+    if (b.dataset.h === 'open') {
+      state.post = normalizePost(structuredClone(it.post));
+      state.suggestions = [];
+      syncForm();
+      await renderNow();
+      saveDraft();
+      dlg.close();
+      showPane('preview');
+    } else if (b.dataset.h === 'share') {
+      try {
+        const f = new File([it.image], `${slugify(state.settings.channel, 16)}-${slugify(it.name, 36)}.${(it.image.type || '').includes('png') ? 'png' : 'jpg'}`, { type: it.image.type || 'image/jpeg' });
+        const ok = await shareFiles({ files: [f], text: it.captionWA });
+        if (!ok) { downloadBlob(it.image, f.name); await copyText(it.captionWA); toast('Görsel indirildi, metin kopyalandı.'); }
+      } catch (err) { if (err?.name !== 'AbortError') showError(err); }
+    } else if (b.dataset.h === 'del') {
+      await histDel(it.id);
+      items = items.filter((x) => x.id !== it.id);
+      render($('#histSearch').value);
+    }
+  };
+  dlg.showModal();
+}
+
+// ---------- Ayarlar
+function modelLabel(m, rec) { return `${m.name || m.id}${rec ? ' (önerilen)' : ''}`; }
+function fillModelSelects() {
+  const s = state.settings;
+  const img = s.models.image.length ? s.models.image : G.IMAGE_FALLBACKS.map((id) => ({ id, name: id }));
+  const txt = s.models.text.length ? s.models.text : G.TEXT_FALLBACKS.map((id) => ({ id, name: id }));
+  fillSelect($('#sImgModel'), img.map((m, i) => [m.id, modelLabel(m, i === 0 && s.models.image.length)]), s.imageModel || img[0].id);
+  fillSelect($('#sTxtModel'), txt.map((m, i) => [m.id, modelLabel(m, i === 0 && s.models.text.length)]), s.textModel || txt[0].id);
+}
+function setConn(text, kind = '') {
+  const n = $('#connStatus');
+  n.textContent = text;
+  n.style.color = kind === 'ok' ? 'var(--ok)' : kind === 'err' ? 'var(--alarm)' : '';
+}
+async function connect() {
+  const s = state.settings;
+  const key = $('#sKey').value.trim();
+  if (!key) { setConn('Önce anahtarı yapıştır.', 'err'); return; }
+  s.apiKey = key;
+  saveSettings();
+  setConn('Bağlanıyor…');
+  const btn = $('#btnConnect');
+  btn.setAttribute('aria-busy', 'true');
+  try {
+    const { image, text } = G.classifyModels(await G.listModels(key));
+    s.models = { image, text };
+    s.modelsAt = Date.now();
+    if (!image.some((m) => m.id === s.imageModel)) s.imageModel = image[0]?.id || '';
+    if (!text.some((m) => m.id === s.textModel)) s.textModel = text[0]?.id || '';
+    saveSettings();
+    fillModelSelects();
+    setConn(`Bağlandı: ${text.length} metin, ${image.length} görsel modeli bulundu.`, 'ok');
+    updateEngine();
+    updateBgTools();
+    updateSetupCard();
+  } catch (e) {
+    setConn(e.message, 'err');
+  } finally { btn.setAttribute('aria-busy', 'false'); }
+}
+async function refreshModelsIfStale() {
+  const s = state.settings;
+  if (!s.apiKey || Date.now() - (s.modelsAt || 0) < 3 * 86400e3 || !navigator.onLine) return;
+  try {
+    const { image, text } = G.classifyModels(await G.listModels(s.apiKey));
+    if (!image.length && !text.length) return;
+    s.models = { image, text };
+    s.modelsAt = Date.now();
+    if (!image.some((m) => m.id === s.imageModel)) s.imageModel = image[0]?.id || s.imageModel;
+    if (!text.some((m) => m.id === s.textModel)) s.textModel = text[0]?.id || s.textModel;
+    saveSettings();
+  } catch { /* sessiz */ }
+}
+function thumbsInto(wrap, blobs, group, { onRemove, onAdd, max, cover = true }) {
+  revokeUrls(group);
+  const kids = blobs.map((b, i) => el('div', { class: `thumb${cover ? ' cover' : ''}` }, [
+    el('img', { src: objUrl(group, b), alt: '' }),
+    el('button', { type: 'button', class: 'x', 'aria-label': 'Kaldır', onclick: () => onRemove(i) }, icon('i-x')),
+  ]));
+  if (blobs.length < max) kids.push(el('button', { type: 'button', class: 'thumb-add', 'aria-label': 'Ekle', onclick: onAdd }, icon('i-plus')));
+  wrap.replaceChildren(...kids);
+}
+function renderPersonThumbs() {
+  const s = state.settings;
+  thumbsInto($('#personThumbs'), s.person, 'person', {
+    max: 4,
+    onRemove: (i) => { s.person.splice(i, 1); saveSettings(); renderPersonThumbs(); renderStyle(); updateSetupCard(); },
+    onAdd: () => $('#filePerson').click(),
+  });
+  thumbsInto($('#styleThumbs'), s.style ? [s.style] : [], 'style', {
+    max: 1,
+    onRemove: () => { s.style = null; saveSettings(); renderPersonThumbs(); },
+    onAdd: () => $('#fileStyle').click(),
+  });
+}
+function storeField(id, key, label, value, { hint = '', type = 'text', placeholder = '' } = {}) {
+  const fid = `ss-${id}-${key}`;
+  const input = el('input', { id: fid, type, 'data-store': id, 'data-sf': key, value: value ?? '', placeholder, spellcheck: 'false', autocomplete: 'off' });
+  return el('div', { class: 'field' }, [el('label', { for: fid }, label), input, hint ? el('p', { class: 'hint' }, hint) : null]);
+}
+function renderStoreSettings() {
+  const s = state.settings;
+  const wrap = $('#storeSettings');
+  revokeUrls('logos');
+  wrap.replaceChildren(...STORE_ORDER.map((id) => {
+    const st = s.stores[id];
+    const logo = (key, label) => el('div', { class: 'logo-row' }, [
+      st[key] ? el('div', { class: 'thumb' }, [el('img', { src: objUrl('logos', st[key]), alt: '' })]) : null,
+      el('div', {}, [
+        el('p', { class: 'label', text: label }),
+        el('div', { class: 'btn-row' }, [
+          el('button', { type: 'button', class: 'btn small', 'data-logo': key, 'data-store': id }, st[key] ? 'Değiştir' : 'Logo ekle'),
+          st[key] ? el('button', { type: 'button', class: 'btn small', 'data-logo-del': key, 'data-store': id }, 'Kaldır') : null,
+        ]),
+      ]),
+    ]);
+    const inkSel = el('select', { id: `ss-${id}-ink`, 'data-store': id, 'data-sf': 'ink' }, [new Option('Beyaz', '#FFFFFF'), new Option('Koyu', '#111111')]);
+    inkSel.value = (st.ink || '#FFFFFF').toUpperCase() === '#111111' ? '#111111' : '#FFFFFF';
+    const mob = el('label', { class: 'switch' }, [el('input', { type: 'checkbox', 'data-store': id, 'data-sf': 'mobileOnly', ...(st.mobileOnly ? { checked: true } : {}) }), el('span', { text: 'Varsayılan: mobil uygulamaya özel' })]);
+    const body = el('div', { class: 'store-body' }, [
+      el('div', { class: 'grid-2' }, [storeField(id, 'name', 'Mağaza adı', st.name), storeField(id, 'domain', 'Görselde yazan alan adı', st.domain)]),
+      el('div', { class: 'grid-2' }, [
+        el('div', { class: 'field' }, [el('label', { for: `ss-${id}-color` }, 'Rozet rengi'), el('input', { id: `ss-${id}-color`, type: 'color', 'data-store': id, 'data-sf': 'color', value: st.color })]),
+        el('div', { class: 'field' }, [el('label', { for: `ss-${id}-ink` }, 'Rozet yazı rengi'), inkSel]),
+      ]),
+      logo('logoSquare', 'Kare logo (sol üst rozet)'),
+      logo('logoWide', 'Yatay logo (sağ üst)'),
+      storeField(id, 'support', 'Destek satırı', st.support),
+      storeField(id, 'supportMobile', 'Mobil destek satırı', st.supportMobile, { hint: '{mağaza} yerine mağaza adı yazılır.' }),
+      id === 'amazon' ? storeField(id, 'amazonTag', 'Amazon ortaklık etiketi (tag)', s.amazonTag, { placeholder: 'teknoyasam-21', hint: 'Tam Amazon linki yapıştırınca bu etiket otomatik eklenir.' }) : null,
+      storeField(id, 'affHosts', 'Destekli link alan adları', (st.affHosts || []).join(', '), { hint: 'Bu alan adındaki linkler destekli sayılır (ör. app.hb.biz).' }),
+      storeField(id, 'affMarks', 'Destekli link işareti', (st.affMarks || []).join(', '), { hint: 'Linkte bu ifade geçerse destekli sayılır (ör. tag=, ref=, aff=).' }),
+      storeField(id, 'convert', 'Link dönüştürme şablonu', st.convert, { placeholder: '{url}?ref=KODUN', hint: 'Normal linki destekli linke çevirir. {url}: ürün linki, {url_kodlu}: kodlanmış link.' }),
+      storeField(id, 'panel', 'Ortaklık paneli adresi', st.panel, { type: 'url', placeholder: 'https://…', hint: 'Destekli link ürettiğin sayfa; "Ortaklık panelini aç" düğmesi buraya gider.' }),
+      storeField(id, 'hosts', 'Mağazanın alan adları', (st.hosts || []).join(', '), { hint: 'Yapıştırılan linkten mağazayı tanımak için.' }),
+      mob,
+    ]);
+    const hasRules = (st.affHosts || []).length || (st.affMarks || []).length || (id === 'amazon' && s.amazonTag);
+    return el('details', { class: 'store-set', 'data-id': id }, [
+      el('summary', {}, [el('span', { class: 'dot', style: `--c:${st.color}` }), el('span', { text: st.name }), el('span', { class: 'aff-mini', text: hasRules ? 'link kontrolü açık' : 'link kontrolü yok' })]),
+      body,
+    ]);
+  }));
+}
+function openSettings(section) {
+  const s = state.settings;
+  $('#sKey').value = s.apiKey;
+  fillModelSelects();
+  $('#sSize').value = s.imageSize;
+  setSeg('#sEngineSeg', s.engine);
+  renderPersonThumbs();
+  $('#sHeadlines').value = s.headlines.join('\n');
+  $('#sIgLink').value = s.igLinkLine;
+  $('#sIgKeepLink').checked = s.igKeepLink;
+  $('#sIgBold').checked = s.igBold;
+  $('#sTags').value = s.igHashtags;
+  $('#sBanner').value = s.bannerColor;
+  $('#sExport').value = s.exportType;
+  $('#sRotateTheme').checked = s.rotateTheme;
+  $('#sBackupKey').checked = s.backupKey;
+  renderStoreSettings();
+  setConn(s.apiKey ? (s.modelsAt ? `Bağlı. Modeller ${fmtDate(s.modelsAt)} tarihinde güncellendi.` : 'Anahtar kayıtlı. Modelleri getirmek için Bağlan\'a bas.') : '');
+  $('#appInfo').textContent = `Sürüm ${APP_VERSION}. ${isStandalone() ? 'Yüklü uygulama olarak çalışıyor.' : 'Tarayıcıda çalışıyor; üstteki "Uygulamayı yükle" ile kurabilirsin.'}`;
+  const dlg = $('#dlgSettings');
+  if (!dlg.open) dlg.showModal();
+  if (section) requestAnimationFrame(() => $(`#set-${section}`)?.scrollIntoView({ block: 'start' }));
+}
+function onSettingsClosed() {
+  buildSelectsAfterSettings();
+  syncForm();
+  renderNow();
+  updateSetupCard();
+}
+function buildSelectsAfterSettings() { renderHeadlines(); }
+
+async function exportBackup() {
+  const s = state.settings;
+  const enc = async (b) => (b ? blobToDataURL(b) : null);
+  const stores = {};
+  for (const id of STORE_ORDER) {
+    const st = s.stores[id];
+    stores[id] = { ...st, logoSquare: await enc(st.logoSquare), logoWide: await enc(st.logoWide) };
+  }
+  const out = {
+    app: 'firsat-studyo', v: 1, at: new Date().toISOString(),
+    settings: { ...s, apiKey: s.backupKey ? s.apiKey : '', stores, person: await Promise.all(s.person.map(enc)), style: await enc(s.style) },
+  };
+  downloadBlob(new Blob([JSON.stringify(out)], { type: 'application/json' }), `${slugify(s.channel || 'firsat', 16)}-studyo-yedek-${new Date().toISOString().slice(0, 10)}.json`);
+  toast('Yedek dosyası indirildi.');
+}
+async function importBackup(file) {
+  try {
+    const j = JSON.parse(await file.text());
+    if (j?.app !== 'firsat-studyo' || !j.settings) throw new Error('Bu dosya bir Fırsat Stüdyosu yedeği değil.');
+    const s = j.settings;
+    for (const id of Object.keys(s.stores || {})) {
+      s.stores[id].logoSquare = dataURLToBlob(s.stores[id].logoSquare);
+      s.stores[id].logoWide = dataURLToBlob(s.stores[id].logoWide);
+    }
+    s.person = (s.person || []).map(dataURLToBlob).filter(Boolean);
+    s.style = dataURLToBlob(s.style);
+    if (!s.apiKey) s.apiKey = state.settings.apiKey;
+    state.settings = mergeSettings(s);
+    saveSettings.flush();
+    openSettings();
+    toast('Yedek içe aktarıldı.');
+  } catch (e) { toast(`İçe aktarılamadı: ${e.message}`, { kind: 'err', timeout: 8000 }); }
+}
+
+// ---------- Uygulama kurulumu ve güncelleme
+function registerSW() {
+  if (!('serviceWorker' in navigator)) return;
+  navigator.serviceWorker.register('./sw.js').then((reg) => {
+    state.swReg = reg;
+    const onWaiting = (w) => toast('Yeni sürüm hazır.', { action: { label: 'Yenile', fn: () => w.postMessage('SKIP_WAITING') }, timeout: 0 });
+    if (reg.waiting && navigator.serviceWorker.controller) onWaiting(reg.waiting);
+    reg.addEventListener('updatefound', () => {
+      const nw = reg.installing;
+      nw?.addEventListener('statechange', () => { if (nw.state === 'installed' && navigator.serviceWorker.controller) onWaiting(nw); });
+    });
+  }).catch((e) => console.warn('SW', e));
+  let reloading = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (reloading) return; reloading = true; location.reload(); });
+}
+function setupInstall() {
+  const btn = $('#btnInstall');
+  window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); state.installPrompt = e; if (!isStandalone()) btn.hidden = false; });
+  btn.addEventListener('click', async () => {
+    const e = state.installPrompt;
+    if (!e) { toast('Tarayıcı menüsünden "Uygulamayı yükle" ya da "Ana ekrana ekle"yi seç.'); return; }
+    e.prompt();
+    const { outcome } = await e.userChoice.catch(() => ({ outcome: 'dismissed' }));
+    state.installPrompt = null;
+    btn.hidden = true;
+    if (outcome === 'accepted') toast('Fırsat Stüdyosu yükleniyor…');
+  });
+  window.addEventListener('appinstalled', () => { btn.hidden = true; toast('Yüklendi. Artık ana ekrandan ve paylaşım menüsünden açabilirsin.'); });
+}
+
+// ---------- Paylaşım hedefi (Android'de "Paylaş → Fırsat Stüdyosu")
+async function applyShared(sh) {
+  const files = (sh.files || []).map((f) => (f?.blob instanceof Blob ? f.blob : f)).filter((b) => b instanceof Blob && b.size > 0 && (!b.type || b.type.startsWith('image/')));
+  const rawUrl = extractUrl(sh.url) || extractUrl(sh.text) || extractUrl(sh.title);
+  const url = rawUrl && !isGoogleUrl(rawUrl) ? rawUrl : '';
+  if (url) {
+    if (hasContent()) state.post = newPost();
+    state.suggestions = [];
+    const hint = cleanShareText([sh.title, sh.text].filter(Boolean).join(' '), rawUrl);
+    syncForm();
+    setLink(url, { silent: true });
+    if (hint) { state.post.name = hint; applyAutoTitles(true); }
+    if (files.length) await addProductImages(files, { silent: true });
+    syncForm();
+    maybeAdaptRecipe();
+    await renderNow();
+    saveDraft();
+    showPane('edit');
+    const st = curStore();
+    const aff = st ? affiliateStatus(state.post.link, state.post.storeId, st, state.settings).state : 'none';
+    toast(aff === 'plain' ? 'Ürün alındı. Dikkat: link destekli görünmüyor.' : aff === 'aff' ? 'Ürün alındı, destekli link tamam. Fiyatı gir.' : 'Ürün alındı. Fiyatı gir ve devam et.', { timeout: 6000 });
+    return;
+  }
+  if (files.length) {
+    const p = state.post;
+    if (p.awaiting && Date.now() - p.awaiting < AWAIT_MS) {
+      await setBg(files[0], 'gemini');
+      toast('Gemini görseli eklendi; yazılar ve fiyat basıldı.');
+    } else chooseImageUse(files[0]);
+    return;
+  }
+  const text = cleanShareText([sh.title, sh.text].filter(Boolean).join(' '));
+  if (text && !state.post.name) { state.post.name = text; applyAutoTitles(); syncForm(); renderNow(); saveDraft(); }
+}
+async function handleLaunch() {
+  const q = new URLSearchParams(location.search);
+  if (q.has('share')) { try { const sh = await sharedTake(); if (sh) await applyShared(sh); } catch (e) { console.warn(e); } }
+  if (q.has('new')) newPostFlow();
+  if (q.get('view') === 'history') openHistory();
+  if ([...q.keys()].length) history.replaceState(null, '', location.pathname);
+}
+
+// ---------- Emoji seçici
+function openEmoji(btn) {
+  state.emojiFor = { list: btn.dataset.list, i: +btn.dataset.i };
+  const pop = $('#emojiPop');
+  const r = btn.getBoundingClientRect();
+  const w = Math.min(292, window.innerWidth * 0.92);
+  pop.style.left = `${Math.max(8, Math.min(window.innerWidth - w - 8, r.left))}px`;
+  const below = r.bottom + 6;
+  pop.style.top = below + 230 > window.innerHeight ? `${Math.max(8, r.top - 236)}px` : `${below}px`;
+  try { pop.showPopover(); } catch { /* yok */ }
+}
+
+// ---------- Olaylar
+function bindEvents() {
+  // Üst çubuk
+  $('#btnNew').addEventListener('click', newPostFlow);
+  $('#btnHistory').addEventListener('click', openHistory);
+  $('#btnSettings').addEventListener('click', () => openSettings());
+  $$('[data-open-settings]').forEach((b) => b.addEventListener('click', () => openSettings(b.dataset.openSettings)));
+  $('#btnSetupLater').addEventListener('click', () => { state.settings.setupDismissed = true; saveSettings(); updateSetupCard(); });
+
+  // Ürün
+  const fLink = $('#fLink');
+  fLink.addEventListener('input', () => {
+    const p = state.post;
+    p.link = fLink.value.trim();
+    const id = p.link ? detectStore(p.link, state.settings.stores) : null;
+    if (id && id !== p.storeId) { p.storeId = id; if (!p.mobileTouched) p.mobileOnly = !!state.settings.stores[id].mobileOnly; $('#fMobile').checked = p.mobileOnly; renderStoreChips(); }
+    updateAff();
+    changed({ render: false });
+  });
+  fLink.addEventListener('change', () => setLink(fLink.value));
+  fLink.addEventListener('paste', () => setTimeout(() => setLink(extractUrl(fLink.value) || fLink.value), 0));
+  $('#btnPasteLink').addEventListener('click', pasteLink);
+  $('#btnAffConvert').addEventListener('click', () => {
+    const p = state.post, st = curStore();
+    const conv = convertAffiliate(p.link, p.storeId, st, state.settings);
+    if (conv) { p.link = conv; $('#fLink').value = conv; updateAff(); changed({ render: false }); toast('Destekli linke çevrildi.'); }
+  });
+  $('#btnAffOpen').addEventListener('click', () => {
+    const p = state.post;
+    if (p.link) window.open(p.link, '_blank', 'noopener');
+    toast("Mağaza uygulamasında Paylaş'a bas ve Fırsat Stüdyosu'nu seç; destekli link buraya gelir.", { timeout: 9000 });
+  });
+  $('#btnAffPanel').addEventListener('click', async () => {
+    const p = state.post, st = curStore();
+    if (p.link) await copyText(p.link);
+    if (st?.panel) window.open(st.panel, '_blank', 'noopener');
+    toast('Ürün linki kopyalandı: panelde yapıştır, oluşan destekli linki kopyalayıp burada Yapıştır\'a bas.', { timeout: 10000 });
+  });
+  $('#storeChips').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-id]');
+    if (!b) return;
+    const p = state.post;
+    p.storeId = p.storeId === b.dataset.id ? null : b.dataset.id;
+    if (p.storeId && !p.mobileTouched) p.mobileOnly = !!state.settings.stores[p.storeId].mobileOnly;
+    $('#fMobile').checked = p.mobileOnly;
+    renderStoreChips();
+    updateAff();
+    changed();
+  });
+  $('#fName').addEventListener('input', (e) => {
+    state.post.name = e.target.value;
+    applyAutoTitles();
+    adaptSoon();
+    changed();
+  });
+  $('#btnFillLink').addEventListener('click', () => fillFromLink());
+  $('#btnFillShot').addEventListener('click', () => {
+    if (!state.settings.apiKey) { needKey('Ekran görüntüsünden doldurmak için ücretsiz Gemini API anahtarı ekle.'); return; }
+    $('#fileShot').click();
+  });
+  $('#fileShot').addEventListener('change', (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) fillFromShot(f); });
+
+  // Fiyat
+  const bindPrice = (id, key) => {
+    const inp = $(id);
+    inp.addEventListener('input', () => { state.post[key] = parsePrice(inp.value); updateStamp(); updateMarket(); changed(); });
+    inp.addEventListener('blur', () => { const n = state.post[key]; inp.value = n ? fmtPrice(n) : ''; });
+  };
+  bindPrice('#fPrice', 'price');
+  bindPrice('#fOld', 'old');
+  bindPrice('#fMarket', 'market');
+  $('#marketSeg').addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (!b) return; state.post.marketType = b.dataset.v; updateMarket(); changed({ render: false }); });
+  $('#fTaksit').addEventListener('change', (e) => {
+    state.post.taksit = +e.target.value || 0;
+    $('#fPill').placeholder = state.post.taksit > 1 ? `Peşin Fiyatına ${state.post.taksit} Taksit!` : 'Örn. Sepette %10 İndirim!';
+    changed();
+  });
+  $('#fLabel').addEventListener('change', (e) => { state.post.label = e.target.value; changed({ render: false }); });
+  $('#fMobile').addEventListener('change', (e) => { state.post.mobileOnly = e.target.checked; state.post.mobileTouched = true; changed(); });
+
+  // Satırlar
+  $('#fHeadline').addEventListener('change', (e) => { state.post.headline = e.target.value; changed({ render: false }); });
+  for (const listId of ['#linesHigh', '#linesCom']) {
+    $(listId).addEventListener('input', (e) => {
+      const t = e.target;
+      if (t.dataset.list == null) return;
+      state.post[t.dataset.list][+t.dataset.i].t = t.value;
+      changed({ render: false });
+    });
+    $(listId).addEventListener('click', (e) => {
+      const del = e.target.closest('[data-del]');
+      if (del) { state.post[del.dataset.list].splice(+del.dataset.i, 1); renderLines(); changed({ render: false }); return; }
+      const emo = e.target.closest('.emo');
+      if (emo) openEmoji(emo);
+    });
+  }
+  const addLine = (list, item, sel) => {
+    state.post[list].push({ e: item.e, t: item.t });
+    renderLines();
+    changed({ render: false });
+    const inputs = $$(`${list === 'highs' ? '#linesHigh' : '#linesCom'} input`);
+    const last = inputs[inputs.length - 1];
+    if (last && sel) { const i = last.value.indexOf(sel); last.focus(); if (i >= 0) last.setSelectionRange(i, i + sel.length); }
+  };
+  $('#chipsHigh').addEventListener('click', (e) => { const b = e.target.closest('[data-i]'); if (b) addLine('highs', HIGH_CHIPS[+b.dataset.i]); });
+  $('#chipsCom').addEventListener('click', (e) => { const b = e.target.closest('[data-i]'); if (b) { const c = COM_CHIPS[+b.dataset.i]; addLine('coms', c, c.sel); } });
+  $('#chipsSuggest').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-i]');
+    if (!b) return;
+    addLine('coms', { e: '😎', t: state.suggestions[+b.dataset.i] });
+    state.suggestions.splice(+b.dataset.i, 1);
+    renderSuggestions();
+  });
+  $('#btnSuggest').addEventListener('click', suggestComments);
+  $('#emojiPop').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-e]');
+    if (!b || !state.emojiFor) return;
+    const { list, i } = state.emojiFor;
+    if (state.post[list]?.[i]) state.post[list][i].e = b.dataset.e;
+    renderLines();
+    changed({ render: false });
+    try { $('#emojiPop').hidePopover(); } catch { /* yok */ }
+  });
+
+  // Görsel
+  $('#engineSeg').addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (b) setEngine(b.dataset.v); });
+  $('#sEngineSeg').addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (b) setEngine(b.dataset.v); });
+  $('#sceneChips').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-id]');
+    if (!b) return;
+    const p = state.post;
+    p.scene = b.dataset.id;
+    p.recipe = adaptRecipe(p.recipe, p.scene, kindOf(), state.settings.recent);
+    p.recipeKind = kindOf();
+    renderSceneChips();
+    renderStyle();
+    changed({ render: false });
+  });
+  $('#btnReroll').addEventListener('click', () => {
+    const p = state.post;
+    p.recipe = pickRecipe({ scene: p.scene, kind: kindOf(), recent: [p.recipe, ...state.settings.recent] });
+    p.recipeKind = kindOf();
+    p.recipeTouched = false;
+    renderStyle();
+    changed({ render: false });
+  });
+  $('#styleSelects').addEventListener('change', (e) => {
+    const d = e.target.dataset.dim;
+    if (!d) return;
+    state.post.recipe[d] = e.target.value;
+    state.post.recipeTouched = true;
+    renderStyle();
+    changed({ render: false });
+  });
+  const bindText = (id, key, { render = true, after } = {}) => $(id).addEventListener('input', (e) => { state.post[key] = e.target.value; after?.(); changed({ render }); });
+  bindText('#fT1', 't1', { after: () => { state.post.titlesAuto = false; } });
+  bindText('#fT2', 't2', { after: () => { state.post.titlesAuto = false; } });
+  bindText('#fPill', 'pill');
+  bindText('#fStock', 'stock');
+  bindText('#fCallout', 'callout');
+  bindText('#fExtra', 'extra', { render: false });
+  const bindCheck = (id, key) => $(id).addEventListener('change', (e) => { state.post[key] = e.target.checked; changed(); });
+  bindCheck('#fUseMe', 'useMe');
+  bindCheck('#fSearch', 'search');
+  bindCheck('#fBadges', 'badges');
+  bindCheck('#fDisc', 'discBadge');
+  bindCheck('#fOldImg', 'oldOnImg');
+  bindCheck('#fStrip', 'mobileStrip');
+  $('#btnTitles').addEventListener('click', aiTitles);
+  $('#modeSeg').addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (!b) return; state.post.mode = b.dataset.v; updateModeHint(); changed(); });
+  $('#aspectSeg').addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (!b) return; state.post.aspect = b.dataset.v; setSeg('#aspectSeg', b.dataset.v); changed(); });
+  $('#themeSeg').addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (!b) return; state.post.theme = b.dataset.v; renderThemeSeg(); changed(); });
+  $('#prodThumbs').addEventListener('click', (e) => {
+    const x = e.target.closest('.x');
+    if (x) { state.post.prod.splice(+x.dataset.i, 1); renderProdThumbs(); changed(); return; }
+    if (e.target.closest('[data-add]')) $('#fileProd').click();
+  });
+  $('#fileProd').addEventListener('change', (e) => { const fs = [...(e.target.files || [])]; e.target.value = ''; if (fs.length) addProductImages(fs); });
+  $('#btnGen').addEventListener('click', onGenButton);
+  $('#btnAddBg').addEventListener('click', () => $('#fileBg').click());
+  $('#fileBg').addEventListener('change', async (e) => {
+    const f = e.target.files?.[0];
+    e.target.value = '';
+    if (!f) return;
+    await setBg(f, state.post.awaiting ? 'gemini' : 'own');
+    toast('Görsel eklendi; yazılar ve fiyat basıldı.');
+  });
+  $('#btnPrompt').addEventListener('click', copyPrompt);
+  $('#btnRefs').addEventListener('click', downloadRefs);
+
+  // Önizleme
+  $('#btnCancel').addEventListener('click', () => state.abort?.abort());
+  $('#btnRefine').addEventListener('click', () => { const v = $('#fRefine').value.trim(); if (!v) { $('#fRefine').focus(); return; } generateImageApi({ refine: v }).then((ok) => { if (ok) $('#fRefine').value = ''; }); });
+  $('#fRefine').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('#btnRefine').click(); } });
+  $('#btnUndoBg').addEventListener('click', () => {
+    const p = state.post;
+    if (!p.bgPrev.length) return;
+    p.bg = p.bgPrev.shift();
+    saveDraft();
+    updateBgTools();
+    renderNow();
+  });
+  $('#btnClearBg').addEventListener('click', () => {
+    const p = state.post;
+    if (!p.bg) return;
+    p.bgPrev = [p.bg, ...p.bgPrev].slice(0, 4);
+    p.bg = null;
+    p.bgSource = null;
+    saveDraft();
+    updateBgTools();
+    renderNow();
+  });
+  $$('.tabs [data-cap]').forEach((b) => b.addEventListener('click', () => { state.capTab = b.dataset.cap; $('#capEditWrap').hidden = true; $('#btnEditCap').textContent = 'Düzenle'; updateCaption(); }));
+  $('#btnEditCap').addEventListener('click', () => {
+    const w = $('#capEditWrap');
+    w.hidden = !w.hidden;
+    $('#btnEditCap').textContent = w.hidden ? 'Düzenle' : 'Bitti';
+    if (!w.hidden) { $('#capEdit').value = captionFor(state.capTab); $('#capEdit').focus(); }
+  });
+  $('#capEdit').addEventListener('input', (e) => {
+    if (state.capTab === 'wa') state.post.capWA = e.target.value; else state.post.capIG = e.target.value;
+    $('#capView').innerHTML = captionHTML(e.target.value, state.capTab);
+    $('#capManual').hidden = false;
+    $('#btnCapAuto').hidden = false;
+    saveDraft();
+  });
+  $('#btnCapAuto').addEventListener('click', () => {
+    if (state.capTab === 'wa') state.post.capWA = null; else state.post.capIG = null;
+    $('#capEdit').value = captionFor(state.capTab);
+    updateCaption();
+    saveDraft();
+  });
+  $('#btnShareWA').addEventListener('click', shareWA);
+  $('#btnShareIG').addEventListener('click', shareIG);
+  $('#btnCopyText').addEventListener('click', async () => { const ok = await copyText(captionFor(state.capTab)); toast(ok ? 'Metin kopyalandı.' : 'Kopyalanamadı.'); });
+  $('#btnCopyImg').addEventListener('click', async () => {
+    try {
+      const ok = await copyImage(state.composer.toBlob('image/png'));
+      toast(ok ? "Görsel panoda. WhatsApp Web'de Ctrl+V ile yapıştır." : "Bu tarayıcı görsel kopyalamayı desteklemiyor; İndir'i kullan.");
+    } catch { toast("Görsel kopyalanamadı; İndir'i kullan.", { kind: 'err' }); }
+  });
+  $('#btnDownload').addEventListener('click', async () => { downloadBlob(await exportBlob(), fileName()); saveHistory().catch(() => {}); });
+
+  // Eylem çubuğu
+  $$('[data-action="primary"]').forEach((b) => b.addEventListener('click', onPrimary));
+  $$('.panes [data-pane]').forEach((b) => b.addEventListener('click', () => showPane(b.dataset.pane)));
+
+  // Ayarlar
+  const dlgS = $('#dlgSettings');
+  dlgS.addEventListener('close', onSettingsClosed);
+  $('#btnConnect').addEventListener('click', connect);
+  $('#sKey').addEventListener('change', (e) => { state.settings.apiKey = e.target.value.trim(); saveSettings(); updateEngine(); });
+  $('#sImgModel').addEventListener('change', (e) => { state.settings.imageModel = e.target.value; saveSettings(); });
+  $('#sTxtModel').addEventListener('change', (e) => { state.settings.textModel = e.target.value; saveSettings(); });
+  $('#sSize').addEventListener('change', (e) => { state.settings.imageSize = e.target.value; saveSettings(); });
+  $('#sHeadlines').addEventListener('input', (e) => { state.settings.headlines = e.target.value.split('\n').map((x) => x.trim()).filter(Boolean); saveSettings(); });
+  $('#sIgLink').addEventListener('input', (e) => { state.settings.igLinkLine = e.target.value; saveSettings(); });
+  $('#sIgKeepLink').addEventListener('change', (e) => { state.settings.igKeepLink = e.target.checked; saveSettings(); });
+  $('#sIgBold').addEventListener('change', (e) => { state.settings.igBold = e.target.checked; saveSettings(); });
+  $('#sTags').addEventListener('input', (e) => { state.settings.igHashtags = e.target.value; saveSettings(); });
+  $('#sBanner').addEventListener('input', (e) => { state.settings.bannerColor = e.target.value; saveSettings(); });
+  $('#sExport').addEventListener('change', (e) => { state.settings.exportType = e.target.value; saveSettings(); });
+  $('#sRotateTheme').addEventListener('change', (e) => { state.settings.rotateTheme = e.target.checked; saveSettings(); });
+  $('#sBackupKey').addEventListener('change', (e) => { state.settings.backupKey = e.target.checked; saveSettings(); });
+  $('#filePerson').addEventListener('change', async (e) => {
+    const fs = [...(e.target.files || [])].filter(isImageFile);
+    e.target.value = '';
+    for (const f of fs) {
+      if (state.settings.person.length >= 4) break;
+      try { state.settings.person.push(await normalizeImage(f, { max: 1280 })); } catch { state.settings.person.push(f); }
+    }
+    saveSettings();
+    renderPersonThumbs();
+    renderStyle();
+  });
+  $('#fileStyle').addEventListener('change', async (e) => {
+    const f = e.target.files?.[0];
+    e.target.value = '';
+    if (!f) return;
+    try { state.settings.style = await normalizeImage(f, { max: 1280 }); } catch { state.settings.style = f; }
+    saveSettings();
+    renderPersonThumbs();
+  });
+  const storeWrap = $('#storeSettings');
+  const onStoreField = (e) => {
+    const t = e.target;
+    const id = t.dataset.store, key = t.dataset.sf;
+    if (!id || !key) return;
+    const s = state.settings, st = s.stores[id];
+    if (key === 'amazonTag') s.amazonTag = t.value.trim();
+    else if (['hosts', 'affHosts', 'affMarks'].includes(key)) st[key] = t.value.split(',').map((x) => x.trim()).filter(Boolean);
+    else if (key === 'mobileOnly') st.mobileOnly = t.checked;
+    else st[key] = t.value;
+    if (key === 'color' || key === 'name') { const sum = t.closest('details')?.querySelector('summary'); if (sum) { sum.querySelector('.dot').style.setProperty('--c', st.color); sum.children[1].textContent = st.name; } }
+    saveSettings();
+  };
+  storeWrap.addEventListener('input', onStoreField);
+  storeWrap.addEventListener('change', onStoreField);
+  storeWrap.addEventListener('click', (e) => {
+    const add = e.target.closest('[data-logo]');
+    const del = e.target.closest('[data-logo-del]');
+    if (del) { state.settings.stores[del.dataset.store][del.dataset.logoDel] = null; saveSettings(); const open = del.closest('details').dataset.id; renderStoreSettings(); $(`.store-set[data-id="${open}"]`).open = true; return; }
+    if (!add) return;
+    const inp = el('input', { type: 'file', accept: 'image/*' });
+    inp.addEventListener('change', async () => {
+      const f = inp.files?.[0];
+      if (!f) return;
+      let b = f;
+      try { b = await normalizeImage(f, { max: 900, keepAlpha: true }); } catch { /* olduğu gibi */ }
+      state.settings.stores[add.dataset.store][add.dataset.logo] = b;
+      saveSettings();
+      const open = add.dataset.store;
+      renderStoreSettings();
+      $(`.store-set[data-id="${open}"]`).open = true;
+    });
+    inp.click();
+  });
+  $('#btnExport').addEventListener('click', exportBackup);
+  $('#btnImport').addEventListener('click', () => $('#fileImport').click());
+  $('#fileImport').addEventListener('change', (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) importBackup(f); });
+  $('#btnUpdate').addEventListener('click', async () => {
+    try { await state.swReg?.update(); toast(state.swReg?.waiting || state.swReg?.installing ? 'Güncelleme indiriliyor…' : 'En güncel sürümü kullanıyorsun.'); } catch { toast('Güncelleme kontrol edilemedi.'); }
+  });
+
+  // Pencereler
+  $$('dialog [data-close]').forEach((b) => b.addEventListener('click', () => b.closest('dialog').close()));
+  $$('dialog').forEach((d) => d.addEventListener('click', (e) => { if (e.target === d) d.close(); }));
+  $('#dlgHistory').addEventListener('close', () => revokeUrls('hist'));
+  $('#dlgImg').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-choice]');
+    if (!b) return;
+    const blob = state.pendingImg;
+    $('#dlgImg').close();
+    state.pendingImg = null;
+    if (!blob) return;
+    if (b.dataset.choice === 'bg') { await setBg(blob, state.post.awaiting ? 'gemini' : 'own'); toast('Arka plan eklendi.'); }
+    else if (b.dataset.choice === 'prod') addProductImages([blob]);
+  });
+
+  // Yapıştır ve sürükle-bırak
+  document.addEventListener('paste', async (e) => {
+    if (document.querySelector('dialog[open]')) return;
+    const items = [...(e.clipboardData?.items || [])];
+    const img = items.find((i) => i.kind === 'file' && i.type.startsWith('image/'));
+    if (img) {
+      e.preventDefault();
+      const f = img.getAsFile();
+      if (!f) return;
+      const p = state.post;
+      if (p.awaiting && !p.bg) { await setBg(f, 'gemini'); toast('Gemini görseli eklendi.'); } else chooseImageUse(f);
+      return;
+    }
+    const a = document.activeElement;
+    if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return;
+    const t = e.clipboardData?.getData('text') || '';
+    const url = extractUrl(t);
+    if (url) {
+      e.preventDefault();
+      setLink(url);
+      const hint = cleanShareText(t, url);
+      if (hint && !state.post.name) { state.post.name = hint; $('#fName').value = hint; applyAutoTitles(); changed(); }
+    }
+  });
+  document.addEventListener('dragover', (e) => { if ([...(e.dataTransfer?.types || [])].includes('Files')) e.preventDefault(); });
+  document.addEventListener('drop', (e) => { if ([...(e.dataTransfer?.types || [])].includes('Files')) e.preventDefault(); });
+  const zone = (node, onFiles, cls = 'drag', hint) => {
+    node.addEventListener('dragover', (e) => { if (![...(e.dataTransfer?.types || [])].includes('Files')) return; e.preventDefault(); node.classList.add(cls); if (hint) hint.hidden = false; });
+    node.addEventListener('dragleave', (e) => { if (e.target === node || !node.contains(e.relatedTarget)) { node.classList.remove(cls); if (hint) hint.hidden = true; } });
+    node.addEventListener('drop', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      node.classList.remove(cls);
+      if (hint) hint.hidden = true;
+      const fs = [...(e.dataTransfer?.files || [])].filter(isImageFile);
+      if (fs.length) onFiles(fs);
+    });
+  };
+  zone($('#canvasWrap'), async (fs) => { await setBg(fs[0], state.post.awaiting ? 'gemini' : 'own'); toast('Arka plan eklendi.'); }, 'drag', $('#dropHint'));
+  zone($('#prodThumbs'), (fs) => addProductImages(fs));
+  zone($('#editor'), (fs) => chooseImageUse(fs[0]), 'drag-editor');
+
+  // Klavye
+  document.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); onPrimary(); }
+  });
+  window.addEventListener('pagehide', () => { saveDraft.flush(); saveSettings.flush(); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { saveDraft.flush(); saveSettings.flush(); } else updateCTA(); });
+}
+
+// ---------- Başlat
+async function init() {
+  try { state.settings = mergeSettings(await kvGet('settings')); } catch { state.settings = defaultSettings(); }
+  let draft = null;
+  try { draft = await kvGet('draft'); } catch { /* yok */ }
+  state.post = draft ? normalizePost(draft) : newPost();
+  state.composer = new Composer($('#cv'));
+  const pop = $('#emojiPop');
+  pop.replaceChildren(...EMOJIS.map((e) => el('button', { type: 'button', 'data-e': e, 'aria-label': e }, e)));
+  renderQuickChips();
+  bindEvents();
+  syncForm();
+  await loadFonts().catch(() => {});
+  await renderNow();
+  await handleLaunch();
+  registerSW();
+  setupInstall();
+  updateSetupCard();
+  refreshModelsIfStale();
+  navigator.storage?.persist?.().catch(() => {});
+  document.documentElement.dataset.ready = '1';
+}
+init().catch((e) => {
+  console.error(e);
+  toast(`Uygulama başlatılamadı: ${e.message}`, { kind: 'err', timeout: 0 });
+});
