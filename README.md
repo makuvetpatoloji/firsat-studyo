@@ -45,12 +45,12 @@ Kısayol: Ctrl+Enter ana düğmeye basar.
 amzn.eu, app.hb.biz, sl.n11.com gibi kısa linklerde ürün adı linkte yazmaz. Link çözücü bu linkleri açar ve mağaza sayfasından ürün adını, fiyatı ve ürün fotoğrafını birkaç saniyede okur. Fotoğraf otomatik olarak Gemini'ye giden referanslara eklenir. Tarayıcı başka sitelerin sayfasını kendisi okuyamadığı için bu işi senin Google hesabında ücretsiz çalışan küçük bir Google Apps Script yapar.
 
 Kurulum (bir kez):
-1. Ayarlar → Link çözücü → Kurulum → **Kodu kopyala**, sonra script.new'i aç.
-2. Sayfadaki her şeyi sil, kodu yapıştır, kaydet.
+1. Ayarlar → Link çözücü → Kurulum → **Kodu kopyala** (tek satır), sonra script.new'i aç.
+2. Sayfadaki her şeyi sil, kodu yapıştır, kaydet. Telefonda: koda dokun → klavyenin metin düzenleme aracı → Tümünü seç → sil; boş alana uzun bas → Yapıştır.
 3. Dağıt → Yeni dağıtım → Web uygulaması · Yürütme: Ben · Erişimi olanlar: Herkes → Dağıt → izin ver.
 4. Çıkan adresi Ayarlar'daki kutuya yapıştır → **Dene**.
 
-Kod yenilenirse (uygulama "kod eski" der): **Kodu kopyala**, Apps Script'te eski kodun yerine yapıştır, kaydet; Dağıt → Dağıtımları yönet → kalem → Sürüm: Yeni sürüm → Dağıt. Adres değişmez. "Denenecek link" kutusuna bir link yazıp **Dene**'ye basınca linkin nasıl açıldığı adım adım görünür.
+Apps Script'teki tek satır, asıl kodu (cozucu.js) bu siteden indirip çalıştırır; bu yüzden çözücü güncellenince Apps Script'te bir şey değiştirmek gerekmez. Eski uzun kodu kullanan biri (uygulama "kod eski" der) bir kez **Kodu kopyala** ile tek satırı alıp eskisinin yerine yapıştırmalı, kaydetmeli; Dağıt → Dağıtımları yönet → kalem → Sürüm: Yeni sürüm → Dağıt. Adres değişmez. "Denenecek link" kutusuna bir link yazıp **Dene**'ye basınca linkin nasıl açıldığı adım adım görünür.
 
 Başka cihaza taşımak için **Kurulum linkini kopyala** ve o cihazda aç; çözücü kendiliğinden eklenir. Bazı mağazalar (özellikle Amazon) otomatik okumayı zaman zaman engelleyebilir; o durumda ad linkten ya da Gemini'den gelir.
 

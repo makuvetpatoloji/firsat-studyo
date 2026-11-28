@@ -11,7 +11,7 @@ import { Composer, loadFonts, THEMES } from './composer.js';
 import { normalizeImage, blobToBase64, bitmapOf, makeThumb, blobToDataURL, dataURLToBlob, isImageFile } from './img.js';
 import { shareFiles, copyText, copyImage, downloadBlob, canShareFiles } from './share.js';
 
-const APP_VERSION = '1.2.1';
+const APP_VERSION = '1.2.2';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const isTouch = () => matchMedia('(pointer: coarse)').matches;
@@ -554,7 +554,7 @@ async function resolveFromLink() {
     if (isProductUrl(r.url)) p.finalUrl = r.url;
     if ((r.surum || 1) < R.SCRIPT_VERSION && !state.resolverOldWarned) {
       state.resolverOldWarned = true;
-      toast('Link çözücü kodun eski. Ayarlar → Link çözücü → Kurulum\'dan yeni kodu kopyalayıp Apps Script\'te güncelle.', { kind: 'err', timeout: 10000, action: { label: 'Aç', fn: () => openSettings('resolver') } });
+      toast('Link çözücü kodun eski. Ayarlar → Link çözücü → Kurulum\'dan yeni (tek satırlık) kodu kopyalayıp Apps Script\'te güncelle.', { kind: 'err', timeout: 10000, action: { label: 'Aç', fn: () => openSettings('resolver') } });
     }
     const got = applyResolved(r);
     if (!got.length && !state.fillTask) showFillNote(`Link çözücü ürünü okuyamadı (${resolveSummary(p.resolveInfo)}).`, '');
@@ -1293,7 +1293,7 @@ async function setResolver(raw) {
     s.resolverUrl = url; saveSettings(); state.resolverWarned = false;
     const old = (j.surum || 1) < R.SCRIPT_VERSION;
     setResolverStatus(old
-      ? `Çalışıyor ama kod eski (sürüm ${j.surum || 1}). Kurulum → Kodu kopyala, Apps Script'te eski kodun yerine yapıştır, kaydet; Dağıt → Dağıtımları yönet → kalem → Sürüm: Yeni sürüm → Dağıt. Adres değişmez.`
+      ? `Çalışıyor ama kod eski (sürüm ${j.surum || 1}). Kurulum → Kodu kopyala (artık tek satır), Apps Script'te her şeyi silip yapıştır, kaydet; Dağıt → Dağıtımları yönet → kalem → Sürüm: Yeni sürüm → Dağıt. Adres değişmez; bundan sonraki güncellemeler kendiliğinden gelir.`
       : `Çalışıyor (${((Date.now() - t0) / 1000).toFixed(1)} sn).`, old ? 'err' : 'ok');
     const test = $('#sResolverTry').value.trim();
     if (!old && /^https?:\/\//i.test(test)) await traceResolver(url, test);
