@@ -136,6 +136,14 @@ function prettyToken(raw) {
   const w = tr || low;
   return trUpper(w.charAt(0)) + w.slice(1);
 }
+// Mağazanın ürün sayfası adresi mi (ana sayfa, kategori ya da uygulama sayfası değil)?
+export function isProductUrl(u = '') {
+  return /hepsiburada\.com\/[^?#]*-pm?-[a-z0-9]{6,}/i.test(u)
+    || /amazon\.[a-z.]+\/(?:[^?#]*\/)?(?:dp|gp\/product)\/[a-z0-9]{10}/i.test(u)
+    || /n11\.com\/urun\//i.test(u)
+    || /incehesap\.com\/[^?#]*-fiyati-\d+/i.test(u)
+    || /(gaming\.gen\.tr|pckolik\.com|trendyol\.com)\/[^?#]*[a-z0-9]+-[a-z0-9]+-[a-z0-9]+/i.test(u);
+}
 export function nameFromUrl(url, depth = 0) {
   let u;
   try { u = new URL(url); } catch { return ''; }

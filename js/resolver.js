@@ -64,25 +64,34 @@ export async function fetchImageVia(base, img, opts) {
 }
 export const pingResolver = (base, opts) => call(base, { ping: '1' }, { timeout: 20000, ...opts });
 
+export const SCRIPT_VERSION = 2;
 export const scriptCode = (key) => SCRIPT.replace('__ANAHTAR__', key || '');
 
 // Google Apps Script kodu (Kod.gs). Kurulum: script.new → yapıştır → Dağıt → Yeni dağıtım → Web uygulaması,
-// "Şu kullanıcı olarak yürüt: Ben", "Erişimi olanlar: Herkes" → Dağıt → izin ver → web uygulaması adresini kopyala.
-const SCRIPT = String.raw`// Fırsat Stüdyosu · link çözücü (Google Apps Script)
+// "Yürütme: Ben", "Erişimi olanlar: Herkes" → Dağıt → izin ver → web uygulaması adresini kopyala.
+const SCRIPT = String.raw`// Fırsat Stüdyosu · link çözücü (Google Apps Script) · sürüm 2
 // Kısa linkleri açar; mağaza sayfasından ürün adı, fiyat ve fotoğraf okur. Senin Google hesabında ücretsiz çalışır.
-// Dağıt → Yeni dağıtım → Web uygulaması · Yürüt: Ben · Erişimi olanlar: Herkes → Dağıt → adresi uygulamaya yapıştır.
+// İlk kurulum: Dağıt → Yeni dağıtım → Web uygulaması · Yürütme: Ben · Erişimi olanlar: Herkes → Dağıt → adresi uygulamaya yapıştır.
+// Güncelleme: bu kodu eskisinin yerine yapıştır → Kaydet → Dağıt → Dağıtımları yönet → kalem → Sürüm: Yeni sürüm → Dağıt (adres değişmez).
 var ANAHTAR = '__ANAHTAR__';
-var UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
+var SURUM = 2;
+var UA = {
+  masaustu: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+  whatsapp: 'WhatsApp/2.24.6.77 A',
+  facebook: 'facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)',
+  mobil: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36'
+};
 
 function doGet(e) {
   var p = (e && e.parameter) || {};
   try {
-    if (ANAHTAR && p.k !== ANAHTAR) return cikti({ ok: false, error: 'anahtar' });
-    if (p.ping) return cikti({ ok: true, surum: 1 });
+    if (ANAHTAR && p.k !== ANAHTAR) return cikti({ ok: false, surum: SURUM, error: 'anahtar' });
+    if (p.ping) return cikti({ ok: true, surum: SURUM });
     if (p.img) return cikti(gorsel(String(p.img)));
-    return cikti(coz(String(p.url || ''), p.page !== '0'));
+    var sira = String(p.sira || 'masaustu,whatsapp,facebook').split(',');
+    return cikti(coz(String(p.url || ''), sira, p.page !== '0'));
   } catch (err) {
-    return cikti({ ok: false, error: String((err && err.message) || err).slice(0, 300) });
+    return cikti({ ok: false, surum: SURUM, error: String((err && err.message) || err).slice(0, 300) });
   }
 }
 
@@ -90,11 +99,8 @@ function cikti(o) {
   return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
 }
 
-function getir(url) {
-  return UrlFetchApp.fetch(url, {
-    followRedirects: false, muteHttpExceptions: true,
-    headers: { 'User-Agent': UA, 'Accept': 'text/html,application/xhtml+xml,*/*;q=0.8', 'Accept-Language': 'tr-TR,tr;q=0.9,en;q=0.5' }
-  });
+function basliklar(ua) {
+  return { 'User-Agent': ua, 'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8', 'Accept-Language': 'tr-TR,tr;q=0.9,en;q=0.5' };
 }
 
 function basliktan(res, ad) {
@@ -113,25 +119,99 @@ function tamAdres(yer, taban) {
   return m[1] + '//' + m[2] + (m[3] || '/').replace(/[^\/]*$/, '') + yer;
 }
 
-function coz(url, sayfa) {
-  if (!/^https?:\/\//i.test(url)) return { ok: false, error: 'link' };
-  var adimlar = [], res = null, html = '', kod = 0;
-  for (var i = 0; i < 8; i++) {
-    res = getir(url);
+// Ürün sayfası adresi mi?
+function urunMu(u) {
+  return /hepsiburada\.com\/[^?#]*-pm?-[a-z0-9]{6,}/i.test(u)
+    || /amazon\.[a-z.]+\/(?:[^?#]*\/)?(?:dp|gp\/product)\/[a-z0-9]{10}/i.test(u)
+    || /n11\.com\/urun\//i.test(u)
+    || /incehesap\.com\/[^?#]*-fiyati-\d+/i.test(u)
+    || /(gaming\.gen\.tr|pckolik\.com|trendyol\.com)\/[^?#]*[a-z0-9]+-[a-z0-9]+-[a-z0-9]+/i.test(u);
+}
+
+// Yönlendirme hedefi: uygulama şemalarında (intent://, hepsiburada://) tarayıcı yedek adresini al; uygulama mağazalarına gitme
+function hedefAdres(yer, taban) {
+  yer = cevir(String(yer).trim());
+  if (/^intent:/i.test(yer)) {
+    var f = yer.match(/S\.browser_fallback_url=([^;]+)/i);
+    return f ? decodeURIComponent(f[1]) : '';
+  }
+  if (/^[a-z][a-z0-9+.\-]*:/i.test(yer) && !/^https?:/i.test(yer)) return '';
+  var u = tamAdres(yer, taban);
+  if (/(play\.google\.com|apps\.apple\.com|itunes\.apple\.com|appgallery\.)/i.test(u)) return '';
+  return u;
+}
+
+// Ara sayfa içindeki ürün linkleri (JSON içinde kaçışlı olanlar ve url=https%3A… biçimleri dahil)
+function linkleriBul(html) {
+  var t = html.replace(/\\u002[fF]/g, '/').replace(/\\\//g, '/').replace(/&amp;/g, '&');
+  var out = [];
+  var ham = t.match(/https?:\/\/[^\s"'<>\\]+/g) || [];
+  for (var i = 0; i < ham.length && out.length < 5; i++) {
+    var u = ham[i].replace(/[),.;]+$/, '');
+    if (urunMu(u) && out.indexOf(u) < 0) out.push(u);
+  }
+  var kod = t.match(/https?%3A%2F%2F[^\s"'<>&]+/gi) || [];
+  for (var j = 0; j < kod.length && out.length < 5; j++) {
+    try { var d = decodeURIComponent(kod[j]); if (urunMu(d) && out.indexOf(d) < 0) out.push(d); } catch (e) {}
+  }
+  return out;
+}
+
+function zincir(url, ua, bitis) {
+  var iz = [], kod = 0, html = '';
+  for (var i = 0; i < 8 && Date.now() < bitis; i++) {
+    var res;
+    try { res = UrlFetchApp.fetch(url, { followRedirects: false, muteHttpExceptions: true, headers: basliklar(ua) }); }
+    catch (e) { iz.push({ u: url, s: 0, hata: String((e && e.message) || e).slice(0, 80) }); kod = 0; break; }
     kod = res.getResponseCode();
+    iz.push({ u: url, s: kod });
     var yer = kod >= 300 && kod < 400 ? basliktan(res, 'location') : '';
-    if (yer) { url = tamAdres(yer, url); adimlar.push(url); continue; }
+    if (yer) {
+      var sonraki = hedefAdres(yer, url);
+      if (!sonraki) { iz.push({ u: String(yer).slice(0, 120), s: 0, hata: 'uygulamaya yönlendiriyor' }); break; }
+      url = sonraki;
+      continue;
+    }
     html = kod === 200 ? res.getContentText() : '';
-    if (html && html.length < 30000) {
+    if (html && !urunMu(url) && html.length < 300000) {
       var m = html.match(/<meta[^>]+http-equiv=["']?refresh["']?[^>]*content=["'][^"']*?url=([^"'>]+)/i)
-        || html.match(/(?:window\.|document\.)?location(?:\.href)?\s*=\s*["'](https?:\/\/[^"']+)["']/i)
-        || html.match(/location\.replace\(\s*["'](https?:\/\/[^"']+)["']/i);
-      if (m) { url = tamAdres(cevir(m[1]), url); adimlar.push(url); html = ''; continue; }
+        || html.match(/(?:window\.|document\.|top\.)?location(?:\.href)?\s*=\s*["']([^"']+)["']/i)
+        || html.match(/location\.(?:replace|assign)\(\s*["']([^"']+)["']/i);
+      var s2 = m ? hedefAdres(m[1], url) : '';
+      if (s2 && s2 !== url) { url = s2; html = ''; continue; }
     }
     break;
   }
-  var o = { ok: true, url: url, hops: adimlar, status: kod };
-  if (sayfa && html) { var b = oku(html, url); for (var k in b) o[k] = b[k]; }
+  return { url: url, status: kod, html: html, iz: iz };
+}
+
+function coz(url, sira, sayfa) {
+  if (!/^https?:\/\//i.test(url)) return { ok: false, surum: SURUM, error: 'link' };
+  var bitis = Date.now() + 14000;
+  var o = { ok: true, surum: SURUM, url: url, status: 0, denemeler: [] };
+  var hedef = url, engel = false;
+  for (var i = 0; i < sira.length && Date.now() < bitis; i++) {
+    var ad = sira[i];
+    var r = zincir(hedef, UA[ad] || ad, bitis);
+    var linkler = r.html && !urunMu(r.url) ? linkleriBul(r.html) : [];
+    if (linkler.length && Date.now() < bitis) {
+      var r2 = zincir(linkler[0], UA[ad] || ad, bitis);
+      r2.iz = r.iz.concat(r2.iz);
+      r = r2;
+    }
+    var b = r.html && sayfa ? oku(r.html, r.url) : {};
+    var gecerli = b.urun || urunMu(r.url) || /product/i.test(b.ogType || '');
+    o.denemeler.push({ ua: ad, url: r.url, status: r.status, ad: !!(gecerli && b.title && !b.blocked), fiyat: !!(gecerli && b.price), iz: r.iz });
+    if (urunMu(r.url)) { hedef = r.url; o.url = r.url; o.status = r.status; }
+    else if (!urunMu(o.url)) { o.url = r.url; o.status = r.status; }
+    if (b.blocked) { engel = true; continue; }
+    if (gecerli) {
+      o.urun = true;
+      for (var k in b) if (b[k] && !o[k] && k !== 'urun') o[k] = b[k];
+    }
+    if (o.title && (o.price || !sayfa) && o.image) break;
+  }
+  if (!o.title && engel) o.blocked = true;
   return o;
 }
 
@@ -149,6 +229,7 @@ function oku(html, url) {
     try { urun = urunBul(JSON.parse(bloklar[j].replace(/^<script[^>]*>/i, '').replace(/<\/script>$/i, '').trim())); } catch (e) {}
   }
   if (urun) {
+    o.urun = true;
     o.title = metin(urun.name);
     var teklif = Array.isArray(urun.offers) ? urun.offers[0] : urun.offers;
     if (teklif && teklif.offers) teklif = Array.isArray(teklif.offers) ? teklif.offers[0] : teklif.offers;
@@ -162,15 +243,16 @@ function oku(html, url) {
     o.image = typeof g === 'string' ? g : (g && (g.url || g.contentUrl)) || '';
     o.brand = typeof urun.brand === 'string' ? urun.brand : (urun.brand && urun.brand.name) || '';
   }
+  o.ogType = meta['og:type'] || '';
   if (!o.title) o.title = meta['og:title'] || meta['twitter:title'] || cevir(((html.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1] || '').replace(/\s+/g, ' ').trim());
   if (!o.price) o.price = meta['product:price:amount'] || meta['og:price:amount'] || '';
   if (!o.currency) o.currency = meta['product:price:currency'] || meta['og:price:currency'] || '';
-  if (!o.image) o.image = meta['og:image'] || meta['twitter:image'] || '';
+  if (!o.image) o.image = meta['og:image'] || meta['og:image:url'] || meta['twitter:image'] || '';
   var kan = html.match(/<link[^>]+rel=["']canonical["'][^>]*>/i);
   o.canonical = (kan && (kan[0].match(/href=["']([^"']+)["']/i) || [])[1]) || meta['og:url'] || '';
   if (/amazon\./i.test(url)) {
     var at = html.match(/id=["']productTitle["'][^>]*>([\s\S]*?)<\/span>/i);
-    if (at) o.title = cevir(at[1].replace(/\s+/g, ' ').trim());
+    if (at) { o.title = cevir(at[1].replace(/\s+/g, ' ').trim()); o.urun = true; }
     var ap = html.match(/class=["'][^"']*\ba-price\b[^"']*["'][^>]*>\s*<span class=["']a-offscreen["']>([^<]+)</i);
     if (ap && !o.price) o.price = ap[1];
     var eski = html.match(/a-text-price[^"']*["'][^>]*>\s*<span class=["']a-offscreen["']>([^<]+)</i);
@@ -178,7 +260,7 @@ function oku(html, url) {
     var ai = html.match(/data-old-hires=["'](https:[^"']+)["']/i) || html.match(/"hiRes":"(https:[^"]+)"/);
     if (ai) o.image = ai[1];
   }
-  if (!urun && /captcha|robot check|automated access|are you a robot/i.test(html.slice(0, 60000))) o.blocked = true;
+  if (!o.urun && /captcha|robot check|automated access|are you a robot|access denied/i.test(html.slice(0, 60000))) o.blocked = true;
   if (o.image) o.image = tamAdres(cevir(o.image), url);
   return o;
 }
@@ -203,12 +285,12 @@ function cevir(s) {
 }
 
 function gorsel(u) {
-  if (!/^https:\/\//i.test(u)) return { ok: false, error: 'link' };
-  var res = UrlFetchApp.fetch(u, { muteHttpExceptions: true, followRedirects: true, headers: { 'User-Agent': UA, 'Accept': 'image/webp,image/jpeg,image/png,image/*;q=0.8' } });
+  if (!/^https:\/\//i.test(u)) return { ok: false, surum: SURUM, error: 'link' };
+  var res = UrlFetchApp.fetch(u, { muteHttpExceptions: true, followRedirects: true, headers: { 'User-Agent': UA.masaustu, 'Accept': 'image/webp,image/jpeg,image/png,image/*;q=0.8' } });
   var tur = basliktan(res, 'content-type').split(';')[0].trim();
-  if (res.getResponseCode() !== 200 || !/^image\//i.test(tur)) return { ok: false, error: 'gorsel' };
+  if (res.getResponseCode() !== 200 || !/^image\//i.test(tur)) return { ok: false, surum: SURUM, error: 'gorsel' };
   var bayt = res.getContent();
-  if (bayt.length > 4000000) return { ok: false, error: 'buyuk' };
-  return { ok: true, mime: tur, b64: Utilities.base64Encode(bayt) };
+  if (bayt.length > 4000000) return { ok: false, surum: SURUM, error: 'buyuk' };
+  return { ok: true, surum: SURUM, mime: tur, b64: Utilities.base64Encode(bayt) };
 }
 `;

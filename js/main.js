@@ -1,7 +1,7 @@
 // Tekno Yaşam — Fırsat Stüdyosu: ana modül
 import { kvGet, kvSet, histPut, histAll, histDel, histPrune, sharedTake } from './db.js';
 import { STORE_ORDER, STORE_DEFAULTS, SUPPORT_DEFAULT, SUPPORT_MOBILE_DEFAULT, detectStore, isGoogleUrl, convertAffiliate, affiliateStatus } from './stores.js';
-import { parsePrice, fmtPrice, discount, LABELS, autoLabel, splitTitle, guessKind, extractUrl, cleanShareText, nameFromUrl, cleanPageTitle, uid, debounce, str, slugify, fmtDate, pillText, trLower } from './format.js';
+import { parsePrice, fmtPrice, discount, LABELS, autoLabel, splitTitle, guessKind, extractUrl, cleanShareText, nameFromUrl, cleanPageTitle, isProductUrl, uid, debounce, str, slugify, fmtDate, pillText, trLower } from './format.js';
 import { buildCaption, captionHTML, compareLine } from './caption.js';
 import { SCENES, DIMS, dimsFor, optionsFor, pickRecipe, adaptRecipe, recipeSummary } from './style.js';
 import { buildImagePrompt, buildRefinePrompt, buildExtractPrompt, buildCommentsPrompt, buildTitlesPrompt } from './prompts.js';
@@ -11,7 +11,7 @@ import { Composer, loadFonts, THEMES } from './composer.js';
 import { normalizeImage, blobToBase64, bitmapOf, makeThumb, blobToDataURL, dataURLToBlob, isImageFile } from './img.js';
 import { shareFiles, copyText, copyImage, downloadBlob, canShareFiles } from './share.js';
 
-const APP_VERSION = '1.2.0';
+const APP_VERSION = '1.2.1';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const isTouch = () => matchMedia('(pointer: coarse)').matches;
@@ -63,7 +63,7 @@ function icon(id) {
 const state = {
   settings: null, post: null, capTab: 'wa', busy: 0, abort: null,
   exportBlob: null, exportTimer: 0, renderVer: 0, installPrompt: null,
-  suggestions: [], emojiFor: null, swReg: null, urls: {}, composer: null, pendingImg: null, fillCtrl: null, fillTask: null, resolveCtrl: null, resolverWarned: false,
+  suggestions: [], emojiFor: null, swReg: null, urls: {}, composer: null, pendingImg: null, fillCtrl: null, fillTask: null, resolveCtrl: null, resolveTask: null, resolverWarned: false, resolverOldWarned: false,
 };
 
 function defaultSettings() {
@@ -522,12 +522,17 @@ function setLink(raw, { silent = false, auto = true } = {}) {
 }
 // Link yapıştırılınca bilgileri arka planda tamamla (kullanıcıyı bekletmez)
 // Çözücü (mağaza sayfasını okur) ve Gemini aynı anda çalışır; hangisi önce gelirse alanlar onunla dolar
-const autoFill = debounce(() => {
+const autoFill = debounce(async () => {
   const p = state.post, s = state.settings;
   if (!p.link) return;
-  if (s.resolverUrl && p.resolvedLink !== p.link) resolveFromLink();
-  if (!s.apiKey || p.filledLink === p.link) return;
-  if (state.fillTask && state.fillLink === p.link) return;
+  const link = p.link;
+  if (s.resolverUrl && p.resolvedLink !== link) state.resolveTask = resolveFromLink();
+  if (!s.apiKey || p.filledLink === link) return;
+  if (state.fillTask && state.fillLink === link) return;
+  // Gemini'ye kısa link yerine ürün sayfasının adresini ve adını verebilmek için çözücüyü kısa bir süre bekle
+  if (state.resolveTask) await Promise.race([state.resolveTask, new Promise((r) => setTimeout(r, 4000))]);
+  const q = state.post;
+  if (q.link !== link || q.filledLink === link || (state.fillTask && state.fillLink === link)) return;
   state.fillCtrl?.abort();
   fillFromLink({ quiet: true, auto: true });
 }, 150);
@@ -540,19 +545,34 @@ async function resolveFromLink() {
   const ctrl = new AbortController();
   state.resolveCtrl = ctrl;
   const stale = () => state.resolveCtrl !== ctrl || state.post.id !== postId || state.post.link !== link;
+  if ($('#fillNote').dataset.k !== 'busy') showFillNote('Link açılıyor…', 'busy');
   try {
-    const r = await R.resolveLink(s.resolverUrl, link, { signal: ctrl.signal, timeout: 12000 });
+    const r = await R.resolveLink(s.resolverUrl, link, { signal: ctrl.signal, timeout: 20000 });
     if (stale()) return;
     p.resolvedLink = link;
+    p.resolveInfo = { url: r.url || '', status: r.status || 0 };
+    if (isProductUrl(r.url)) p.finalUrl = r.url;
+    if ((r.surum || 1) < R.SCRIPT_VERSION && !state.resolverOldWarned) {
+      state.resolverOldWarned = true;
+      toast('Link çözücü kodun eski. Ayarlar → Link çözücü → Kurulum\'dan yeni kodu kopyalayıp Apps Script\'te güncelle.', { kind: 'err', timeout: 10000, action: { label: 'Aç', fn: () => openSettings('resolver') } });
+    }
     const got = applyResolved(r);
-    if (got.length && $('#fillNote').dataset.k !== 'busy') showFillNote(`${got.join(', ')} mağaza sayfasından alındı (${Math.max(1, Math.round((Date.now() - t0) / 1000))} sn). Fiyatı kontrol et.`, 'ok');
-    if (r.image && !r.blocked && !p.prod.length) {
+    if (!got.length && !state.fillTask) showFillNote(`Link çözücü ürünü okuyamadı (${resolveSummary(p.resolveInfo)}).`, '');
+    const secs = Math.max(1, Math.round((Date.now() - t0) / 1000));
+    if (got.length && !state.fillTask) {
+      showFillNote(got.length === 1 && got[0].startsWith('Ad (linkten)')
+        ? `Ürün adı linkten çıkarıldı; mağaza sayfası okunamadı (${resolveSummary(p.resolveInfo)}). Fiyatı yaz.`
+        : `${got.join(', ')} mağaza sayfasından alındı (${secs} sn). Fiyatı kontrol et.`, 'ok');
+    }
+    if (r.image && !r.blocked && (r.urun || isProductUrl(r.url)) && !p.prod.length) {
       const blob = await R.fetchImageVia(s.resolverUrl, r.image, { signal: ctrl.signal });
       if (!stale() && !state.post.prod.length) await addProductImages([blob], { silent: true });
     }
   } catch (e) {
     if (e?.code === 'cancelled' || stale()) return;
     console.warn('Link çözücü:', e?.message || e);
+    p.resolveInfo = { error: e?.message || String(e) };
+    if (!state.fillTask) showFillNote(`Link çözücü: ${e?.message || e}`, '');
     if (['key', 'access', 'adres', 'network'].includes(e?.code) && !state.resolverWarned) {
       state.resolverWarned = true;
       toast(e.message, { kind: 'err', timeout: 9000 });
@@ -561,23 +581,31 @@ async function resolveFromLink() {
     if (state.resolveCtrl === ctrl) state.resolveCtrl = null;
   }
 }
+function resolveSummary(info) {
+  if (!info) return '';
+  if (info.error) return info.error;
+  let host = '';
+  try { host = new URL(info.url).hostname.replace(/^www\./, ''); } catch { /* yok */ }
+  return `son adres ${host || '?'}${info.status ? `, durum ${info.status}` : ''}`;
+}
 function applyResolved(r) {
   const p = state.post, s = state.settings;
   const got = [];
+  const isProduct = r.urun || isProductUrl(r.url);
   if (!p.storeId && r.url) {
     const id = detectStore(r.url, s.stores);
     if (id) { p.storeId = id; if (!p.mobileTouched) p.mobileOnly = !!s.stores[id].mobileOnly; renderStoreChips(); updateAff(); }
   }
   const canName = !p.name || ['', 'url', 'ai'].includes(p.nameSrc || '');
-  const title = r.blocked ? '' : cleanPageTitle(r.title);
+  const title = r.blocked || !isProduct ? '' : cleanPageTitle(r.title);
   if (canName && title) {
     p.name = title; p.nameSrc = 'page'; got.push('ad');
     if (p.titlesAuto) applyAutoTitles(true);
   } else if (!p.name && r.url) {
     const n = nameFromUrl(r.url);
-    if (n) { p.name = n; p.nameSrc = 'url'; got.push('ad'); if (p.titlesAuto) applyAutoTitles(true); }
+    if (n) { p.name = n; p.nameSrc = 'url'; got.push('ad (linkten)'); if (p.titlesAuto) applyAutoTitles(true); }
   }
-  const tryCur = !r.currency || /^(TRY|TL)$/i.test(r.currency);
+  const tryCur = isProduct && (!r.currency || /^(TRY|TL)$/i.test(r.currency));
   const pr = tryCur && !r.blocked ? parsePrice(r.price) : null;
   if (pr && (!p.price || p.priceSrc === 'ai')) { p.price = pr; p.priceSrc = 'page'; got.push('fiyat'); }
   const op = tryCur && !r.blocked ? parsePrice(r.old) : null;
@@ -870,8 +898,8 @@ async function runFillFromLink({ quiet = false, auto = false } = {}) {
   const status = (t) => { showFillNote(t, 'busy'); if (!$('#genStatus').hidden) $('#genText').textContent = t; };
   try {
     const res = await G.generateText({
-      key: s.apiKey, model: s.textModel, signal: ctrl.signal, budget: 14000, timeout: 12000, parallel: 3,
-      parts: [{ text: buildExtractPrompt({ url: p.link, hint: p.name, storeName: st?.name }) }],
+      key: s.apiKey, model: s.textModel, signal: ctrl.signal, budget: 25000, timeout: 20000, parallel: 3,
+      parts: [{ text: buildExtractPrompt({ url: p.finalUrl && p.resolvedLink === p.link ? p.finalUrl : p.link, hint: p.name, storeName: st?.name }) }],
       tools: p.link ? [{ url_context: {} }, { google_search: {} }] : [{ google_search: {} }],
       requireUrl: !!p.link && (!p.name || p.nameSrc === 'url'),
       accept: extractAccept,
@@ -889,11 +917,12 @@ async function runFillFromLink({ quiet = false, auto = false } = {}) {
     const why = ['unreadable', 'parse'].includes(code) ? 'Gemini bu sayfayı okuyamadı (mağaza otomatik okumaya kapalı olabilir).'
       : ['billing', 'rate'].includes(code) ? "Gemini'nin ücretsiz kotası şu an dolu."
         : code === 'timeout' ? `Gemini ${Math.round((Date.now() - t0) / 1000)} sn içinde yanıt vermedi.` : e.message;
-    if (p.nameSrc === 'url' || p.nameSrc === 'share') {
+    const rinfo = s.resolverUrl && p.resolveInfo ? ` Link çözücü: ${resolveSummary(p.resolveInfo)}.` : '';
+    if (p.nameSrc === 'url' || p.nameSrc === 'share' || p.nameSrc === 'page') {
       // Ad zaten var: hata gibi değil, bilgi notu gibi göster
-      showFillNote(`${why} Ürün adı ${p.nameSrc === 'url' ? 'linkten' : 'paylaşımdan'} alındı; fiyatı yazıp devam edebilirsin.`, '');
+      showFillNote(`${why} Ürün adı ${p.nameSrc === 'url' ? 'linkten' : p.nameSrc === 'page' ? 'mağaza sayfasından' : 'paylaşımdan'} alındı; fiyatı yazıp devam edebilirsin.`, '');
     } else {
-      showFillNote(`${why} Ürün adını elle yaz ya da ürün sayfasının ekran görüntüsüyle "Ekran görüntüsünden doldur"u kullan. En kolayı: mağaza uygulamasında Paylaş → Fırsat Stüdyo, ad kendiliğinden gelir.`, 'err');
+      showFillNote(`${why}${rinfo} Ürün adını elle yaz ya da ürün sayfasının ekran görüntüsüyle "Ekran görüntüsünden doldur"u kullan.`, 'err');
     }
     if (!quiet && ['auth', 'model'].includes(e?.code)) showError(e);
     return false;
@@ -1236,6 +1265,7 @@ function openSettings(section) {
   $('#sRotateTheme').checked = s.rotateTheme;
   $('#sBackupKey').checked = s.backupKey;
   $('#sResolver').value = s.resolverUrl;
+  if (!$('#sResolverTry').value && state.post.link) $('#sResolverTry').value = state.post.link;
   if (!$('#resolverStatus').textContent) setResolverStatus(s.resolverUrl ? 'Kayıtlı. Çalıştığını görmek için Dene\'ye bas.' : '');
   renderStoreSettings();
   setConn(s.apiKey ? (s.modelsAt ? `Bağlı. Modeller ${fmtDate(s.modelsAt)} tarihinde güncellendi.` : 'Anahtar kayıtlı. Modelleri getirmek için Bağlan\'a bas.') : '');
@@ -1259,12 +1289,37 @@ async function setResolver(raw) {
   setResolverStatus('Deneniyor…', 'busy');
   const t0 = Date.now();
   try {
-    await R.pingResolver(url);
+    const j = await R.pingResolver(url);
     s.resolverUrl = url; saveSettings(); state.resolverWarned = false;
-    setResolverStatus(`Çalışıyor (${((Date.now() - t0) / 1000).toFixed(1)} sn). Kısa linkler artık açılacak.`, 'ok');
+    const old = (j.surum || 1) < R.SCRIPT_VERSION;
+    setResolverStatus(old
+      ? `Çalışıyor ama kod eski (sürüm ${j.surum || 1}). Kurulum → Kodu kopyala, Apps Script'te eski kodun yerine yapıştır, kaydet; Dağıt → Dağıtımları yönet → kalem → Sürüm: Yeni sürüm → Dağıt. Adres değişmez.`
+      : `Çalışıyor (${((Date.now() - t0) / 1000).toFixed(1)} sn).`, old ? 'err' : 'ok');
+    const test = $('#sResolverTry').value.trim();
+    if (!old && /^https?:\/\//i.test(test)) await traceResolver(url, test);
   } catch (e) {
     s.resolverUrl = url; saveSettings();
     setResolverStatus(e.message, 'err');
+  }
+}
+// Ayarlar'da bir linkin nasıl açıldığını adım adım göster (sorun ararken ekran görüntüsü alınabilsin)
+async function traceResolver(base, link) {
+  const box = $('#resolverTrace');
+  box.hidden = false;
+  box.textContent = 'Link deneniyor…';
+  const t0 = Date.now();
+  try {
+    const r = await R.resolveLink(base, link, { timeout: 25000 });
+    const host = (u) => { try { const x = new URL(u); return x.hostname.replace(/^www\./, '') + (x.pathname.length > 1 ? x.pathname.slice(0, 38) + (x.pathname.length > 38 ? '…' : '') : ''); } catch { return String(u).slice(0, 50); } };
+    const lines = [`${((Date.now() - t0) / 1000).toFixed(1)} sn · çözücü sürüm ${r.surum || 1}`];
+    for (const d of r.denemeler || []) lines.push(`${d.ua}: ${(d.iz || []).map((x) => `${x.s || '×'}${x.hata ? ` ${x.hata}` : ''}`).join(' → ')} · ${host(d.url)}${d.ad ? ' · ad ✓' : ''}${d.fiyat ? ' · fiyat ✓' : ''}`);
+    if (!r.denemeler) lines.push(`son adres: ${host(r.url)} (${r.status || '?'})`);
+    const name = (r.urun || isProductUrl(r.url)) && !r.blocked ? cleanPageTitle(r.title) : '';
+    lines.push(`Ad: ${name || (isProductUrl(r.url) ? `${nameFromUrl(r.url) || '-'} (linkten)` : '-')}`);
+    lines.push(`Fiyat: ${parsePrice(r.price) ? `${fmtPrice(parsePrice(r.price))} TL` : '-'} · Fotoğraf: ${r.image ? 'var' : 'yok'}${r.blocked ? ' · mağaza engelledi' : ''}`);
+    box.textContent = lines.join('\n');
+  } catch (e) {
+    box.textContent = `Hata: ${e.message}`;
   }
 }
 function applyHashConfig() {
@@ -1667,8 +1722,12 @@ function bindEvents() {
   $('#btnResolverTest').addEventListener('click', () => setResolver($('#sResolver').value));
   $('#btnResolverCode').addEventListener('click', async () => {
     const s = state.settings;
-    if (!s.resolverDraftKey) { s.resolverDraftKey = R.newKey(); saveSettings(); }
-    await copyText(R.scriptCode(s.resolverDraftKey));
+    let key = '';
+    try { key = new URL(s.resolverUrl).searchParams.get('k') || ''; } catch { /* adres yok */ }
+    if (!key) { if (!s.resolverDraftKey) s.resolverDraftKey = R.newKey(); key = s.resolverDraftKey; }
+    if (key !== s.resolverDraftKey) s.resolverDraftKey = key;
+    saveSettings();
+    await copyText(R.scriptCode(key));
     toast('Kod kopyalandı. script.new\'de her şeyi silip yapıştır.', { timeout: 7000 });
   });
   $('#btnResolverShare').addEventListener('click', async () => {

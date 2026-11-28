@@ -270,6 +270,7 @@ ol.steps { margin: 0 0 10px; padding-left: 1.3em; display: grid; gap: 8px; color
 ol.steps .btn.small, .hint .btn.small { vertical-align: middle; margin: 2px 0; }
 #resolverStatus[data-k="ok"] { color: var(--ok); }
 #resolverStatus[data-k="err"] { color: var(--alarm); }
+pre.trace { margin: 8px 0 0; padding: 10px 12px; border-radius: var(--r2); background: var(--ink-2); border: 1px solid var(--line-2); color: var(--paper); font: 500 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; word-break: break-word; }
 details.more > summary { cursor: pointer; min-height: 40px; display: flex; align-items: center; color: var(--mute); font-weight: 650; font-size: 14.5px; }
 details.more[open] > summary { color: var(--paper); margin-bottom: 8px; }
 

@@ -50,6 +50,8 @@ Kurulum (bir kez):
 3. Dağıt → Yeni dağıtım → Web uygulaması · Yürütme: Ben · Erişimi olanlar: Herkes → Dağıt → izin ver.
 4. Çıkan adresi Ayarlar'daki kutuya yapıştır → **Dene**.
 
+Kod yenilenirse (uygulama "kod eski" der): **Kodu kopyala**, Apps Script'te eski kodun yerine yapıştır, kaydet; Dağıt → Dağıtımları yönet → kalem → Sürüm: Yeni sürüm → Dağıt. Adres değişmez. "Denenecek link" kutusuna bir link yazıp **Dene**'ye basınca linkin nasıl açıldığı adım adım görünür.
+
 Başka cihaza taşımak için **Kurulum linkini kopyala** ve o cihazda aç; çözücü kendiliğinden eklenir. Bazı mağazalar (özellikle Amazon) otomatik okumayı zaman zaman engelleyebilir; o durumda ad linkten ya da Gemini'den gelir.
 
 ## 6. Görseller birbirine benzemesin diye
