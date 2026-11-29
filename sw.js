@@ -1,5 +1,5 @@
 /* Fırsat Stüdyosu service worker: çevrimdışı kabuk + Android paylaşım hedefi */
-const VERSION = 'fs-1.5.1';
+const VERSION = 'fs-1.5.2';
 const ASSETS = [
   './', './index.html', './app.css', './manifest.webmanifest',
   './js/main.js', './js/db.js', './js/stores.js', './js/format.js', './js/caption.js', './js/style.js',
@@ -11,7 +11,8 @@ const ASSETS = [
 ];
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(VERSION).then((c) => c.addAll(ASSETS)));
+  // Tarayıcının HTTP önbelleğini atla: yeni sürüm eski dosyalarla kurulmasın
+  event.waitUntil(caches.open(VERSION).then((c) => c.addAll(ASSETS.map((u) => new Request(u, { cache: 'reload' })))));
 });
 
 self.addEventListener('activate', (event) => {

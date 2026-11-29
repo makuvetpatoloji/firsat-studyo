@@ -12,7 +12,7 @@ import { Composer, loadFonts, THEMES } from './composer.js';
 import { normalizeImage, blobToBase64, bitmapOf, makeThumb, blobToDataURL, dataURLToBlob, isImageFile } from './img.js';
 import { shareFiles, copyText, copyImage, downloadBlob, canShareFiles } from './share.js';
 
-const APP_VERSION = '1.5.1';
+const APP_VERSION = '1.5.2';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const isTouch = () => matchMedia('(pointer: coarse)').matches;
@@ -1593,9 +1593,32 @@ async function importBackup(file) {
 // ---------- Uygulama kurulumu ve güncelleme
 function registerSW() {
   if (!('serviceWorker' in navigator)) return;
+  // Yeni sürüm hazır olunca: kimse dokunmadan açıldıysa hemen, kullanılıyorsa uygulama arka plana
+  // geçince geç. Bu arada üst çubukta Güncelle düğmesi durur; bildirim kaçırılsa da güncelleme kaybolmaz.
+  let touched = false;
+  for (const t of ['pointerdown', 'keydown']) window.addEventListener(t, () => { touched = true; }, { once: true, capture: true });
+  let waiting = null, applying = false, lastCheck = Date.now();
+  const apply = () => {
+    if (!waiting || applying) return;
+    applying = true;
+    saveDraft.flush();
+    saveSettings.flush();
+    waiting.postMessage('SKIP_WAITING');
+  };
+  state.applyUpdate = apply;
+  const onWaiting = (w) => {
+    waiting = w;
+    if (!touched || document.hidden || state.updateRequested) { apply(); return; }
+    $('#btnApplyUpdate').hidden = false;
+  };
+  $('#btnApplyUpdate').addEventListener('click', apply);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { apply(); return; }
+    // Uzun süre açık kalan uygulama da yeni sürümü fark etsin
+    if (Date.now() - lastCheck > 30 * 60 * 1000) { lastCheck = Date.now(); state.swReg?.update().catch(() => {}); }
+  });
   navigator.serviceWorker.register('./sw.js').then((reg) => {
     state.swReg = reg;
-    const onWaiting = (w) => toast('Yeni sürüm hazır.', { action: { label: 'Yenile', fn: () => w.postMessage('SKIP_WAITING') }, timeout: 0 });
     if (reg.waiting && navigator.serviceWorker.controller) onWaiting(reg.waiting);
     reg.addEventListener('updatefound', () => {
       const nw = reg.installing;
@@ -2054,7 +2077,12 @@ function bindEvents() {
   });
   $('#fileImport').addEventListener('change', (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) importBackup(f); });
   $('#btnUpdate').addEventListener('click', async () => {
-    try { await state.swReg?.update(); toast(state.swReg?.waiting || state.swReg?.installing ? 'Güncelleme indiriliyor…' : 'En güncel sürümü kullanıyorsun.'); } catch { toast('Güncelleme kontrol edilemedi.'); }
+    state.updateRequested = true;
+    try {
+      await state.swReg?.update();
+      if (state.swReg?.waiting) { toast('Güncelleniyor…'); state.applyUpdate?.(); }
+      else toast(state.swReg?.installing ? 'Yeni sürüm indiriliyor; bitince uygulama kendini yeniler.' : `En güncel sürümü kullanıyorsun (${APP_VERSION}).`);
+    } catch { toast('Güncelleme kontrol edilemedi.'); }
   });
 
   // Pencereler
