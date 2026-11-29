@@ -1,5 +1,5 @@
 /* Fırsat Stüdyosu service worker: çevrimdışı kabuk + Android paylaşım hedefi */
-const VERSION = 'fs-1.4.0';
+const VERSION = 'fs-1.4.1';
 const ASSETS = [
   './', './index.html', './app.css', './manifest.webmanifest',
   './js/main.js', './js/db.js', './js/stores.js', './js/format.js', './js/caption.js', './js/style.js',
@@ -68,12 +68,17 @@ self.addEventListener('fetch', (event) => {
   const req = event.request;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return; // Gemini API gibi dış istekler doğrudan gider
+  // İndirme dosyaları (eklenti zip'i, APK) her zaman ağdan, olduğu gibi gelsin
+  if (url.pathname.includes('/indir/') || /\.(zip|apk|crx)$/i.test(url.pathname)) return;
   if (req.method === 'POST' && url.pathname.endsWith('/share-target')) {
     event.respondWith(handleShare(req));
     return;
   }
   if (req.method !== 'GET') return;
   if (req.mode === 'navigate') {
+    // Uygulama sayfası yalnızca kök adres ve index.html için önbellekten verilir; başka sayfalar ağdan gelir
+    const scopePath = new URL(self.registration.scope).pathname;
+    if (url.pathname !== scopePath && url.pathname !== scopePath + 'index.html') return;
     event.respondWith((async () => {
       const cached = await caches.match('./index.html', { ignoreSearch: true });
       if (cached) return cached;

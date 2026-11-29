@@ -12,7 +12,7 @@ import { Composer, loadFonts, THEMES } from './composer.js';
 import { normalizeImage, blobToBase64, bitmapOf, makeThumb, blobToDataURL, dataURLToBlob, isImageFile } from './img.js';
 import { shareFiles, copyText, copyImage, downloadBlob, canShareFiles } from './share.js';
 
-const APP_VERSION = '1.4.0';
+const APP_VERSION = '1.4.1';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const isTouch = () => matchMedia('(pointer: coarse)').matches;
@@ -1047,10 +1047,30 @@ async function shareWA() {
   const blob = await exportBlob();
   const file = new File([blob], fileName(), { type: blob.type });
   try {
-    const ok = await shareFiles({ files: [file], text });
-    if (!ok) { downloadBlob(blob, file.name); await copyText(text); toast('Bu cihazda paylaşım menüsü yok: görsel indirildi, metin kopyalandı.'); }
+    await shareToWA(file, text, blob);
     saveHistory({ sharedAt: Date.now() }).catch(() => {});
   } catch (e) { if (e?.name !== 'AbortError') showError(e); }
+}
+// Windows ve Mac'in paylaşım menüsü WhatsApp'a yalnızca görseli geçirir, metni düşürür.
+// Bu yüzden Android dışında metni önce panoya koyup nereye yapıştırılacağını söyleriz.
+const shareDropsText = () => !/Android/i.test(navigator.userAgent);
+function pasteHint() {
+  if (isTouch()) return 'açıklama kutusuna basılı tutup Yapıştır de';
+  return `açıklama kutusuna ${/Mac/i.test(navigator.platform) ? 'Cmd+V' : 'Ctrl+V'} ile yapıştır`;
+}
+async function shareToWA(file, text, blob = file) {
+  const pc = shareDropsText();
+  if (pc) {
+    const copied = await copyText(text);
+    if (copied) toast(`Metin panoda. WhatsApp'ta sohbeti seçince ${pasteHint()}.`, { timeout: 15000 });
+  }
+  const ok = await shareFiles({ files: [file], text });
+  if (!ok) {
+    downloadBlob(blob, file.name);
+    if (!pc) await copyText(text);
+    toast('Bu cihazda paylaşım menüsü yok: görsel indirildi, metin kopyalandı.');
+  }
+  return ok;
 }
 async function shareIG() {
   if (!hasContent()) { toast('Önce ürün bilgilerini gir.'); return; }
@@ -1156,8 +1176,7 @@ async function openHistory() {
     } else if (b.dataset.h === 'share') {
       try {
         const f = new File([it.image], `${slugify(state.settings.channel, 16)}-${slugify(it.name, 36)}.${(it.image.type || '').includes('png') ? 'png' : 'jpg'}`, { type: it.image.type || 'image/jpeg' });
-        const ok = await shareFiles({ files: [f], text: it.captionWA });
-        if (!ok) { downloadBlob(it.image, f.name); await copyText(it.captionWA); toast('Görsel indirildi, metin kopyalandı.'); }
+        await shareToWA(f, it.captionWA, it.image);
       } catch (err) { if (err?.name !== 'AbortError') showError(err); }
     } else if (b.dataset.h === 'del') {
       await histDel(it.id);
