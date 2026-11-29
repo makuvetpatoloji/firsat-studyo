@@ -40,6 +40,22 @@ Adresi arkadaşına gönder. Arkadaşın kurduktan sonra adresi değiştirme: fa
 
 Kısayol: Ctrl+Enter ana düğmeye basar.
 
+## Kısa link okuyucu: Android uygulaması ve Chrome eklentisi
+
+Hepsiburada gibi mağazalar sunucudan gelen okumaları engelliyor. Okuyucu linki senin cihazında, gerçek bir tarayıcı gibi açar; ad, fiyat, eski fiyat ve ürün fotoğrafı gelir. İkisi de Ayarlar → Kısa link okuyucu bölümünden indirilir.
+
+**Android (Fırsat Okuyucu, `indir/firsat-okuyucu.apk`)**
+1. APK'yı indir, aç; "bilinmeyen uygulamalar" izni sorarsa Chrome'a izin ver → Yükle. Play Koruma uyarı verirse "Yine de yükle".
+2. Mağaza uygulamasında ürünü aç → Paylaş → **Fırsat Okuyucu**.
+3. Birkaç saniye içinde Fırsat Stüdyosu ad, fiyat ve fotoğrafla açılır (destekli link olduğu gibi kalır).
+
+**PC (Chrome eklentisi, `indir/firsat-eklenti.zip`)**
+1. Zip'i bir klasöre çıkar.
+2. `chrome://extensions` → Geliştirici modu → Paketlenmemiş öğe yükle → klasörü seç.
+3. Fırsat Stüdyosu'nu yenile; link yapıştırınca ürün kendiliğinden okunur. Sayfa korumalıysa eklenti linki birkaç saniyeliğine arka plandaki bir sekmede açıp kapatır.
+
+Sayfadan bilgi okuyan kod `okuyucu.js` (eklenti ve uygulama ortak kullanır; uygulama en güncelini siteden alır). APK, `android/build.sh` ile Gradle olmadan derlenir (Ubuntu: aapt, dx, zipalign, apksigner, android-sdk-platform-23); güncellemenin eski sürümün üstüne kurulabilmesi için aynı imza anahtarıyla imzalanmalı.
+
 ## Link çözücü (kısa linkler için, isteğe bağlı)
 
 amzn.eu, app.hb.biz, sl.n11.com gibi kısa linklerde ürün adı linkte yazmaz. Link çözücü bu linkleri açar ve mağaza sayfasından ürün adını, fiyatı ve ürün fotoğrafını birkaç saniyede okur. Fotoğraf otomatik olarak Gemini'ye giden referanslara eklenir. Tarayıcı başka sitelerin sayfasını kendisi okuyamadığı için bu işi senin Google hesabında ücretsiz çalışan küçük bir Google Apps Script yapar.

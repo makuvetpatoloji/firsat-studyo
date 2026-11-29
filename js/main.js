@@ -7,11 +7,12 @@ import { SCENES, DIMS, dimsFor, optionsFor, pickRecipe, adaptRecipe, recipeSumma
 import { buildImagePrompt, buildRefinePrompt, buildExtractPrompt, buildCommentsPrompt, buildTitlesPrompt } from './prompts.js';
 import * as G from './gemini.js';
 import * as R from './resolver.js';
+import * as N from './native.js';
 import { Composer, loadFonts, THEMES } from './composer.js';
 import { normalizeImage, blobToBase64, bitmapOf, makeThumb, blobToDataURL, dataURLToBlob, isImageFile } from './img.js';
 import { shareFiles, copyText, copyImage, downloadBlob, canShareFiles } from './share.js';
 
-const APP_VERSION = '1.2.3';
+const APP_VERSION = '1.3.0';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const isTouch = () => matchMedia('(pointer: coarse)').matches;
@@ -518,7 +519,7 @@ function setLink(raw, { silent = false, auto = true } = {}) {
   renderStoreChips();
   updateAff();
   changed();
-  if (url && changedLink && auto && (s.apiKey || s.resolverUrl)) autoFill();
+  if (url && changedLink && auto && (s.apiKey || s.resolverUrl || N.hasExtension())) autoFill();
 }
 // Link yapıştırılınca bilgileri arka planda tamamla (kullanıcıyı bekletmez)
 // Çözücü (mağaza sayfasını okur) ve Gemini aynı anda çalışır; hangisi önce gelirse alanlar onunla dolar
@@ -526,7 +527,7 @@ const autoFill = debounce(async () => {
   const p = state.post, s = state.settings;
   if (!p.link) return;
   const link = p.link;
-  if (s.resolverUrl && p.resolvedLink !== link) state.resolveTask = resolveFromLink();
+  if ((N.hasExtension() || s.resolverUrl) && p.resolvedLink !== link) state.resolveTask = resolveFromLink();
   if (!s.apiKey || p.filledLink === link) return;
   if (state.fillTask && state.fillLink === link) return;
   // Gemini'ye kısa link yerine ürün sayfasının adresini ve adını verebilmek için çözücüyü kısa bir süre bekle
@@ -539,8 +540,8 @@ const autoFill = debounce(async () => {
 }, 150);
 // Sunucudan açılmayan kısa linkler (Hepsiburada app.hb.biz otomatik okumaya 403 veriyor)
 function closedShortLink(link, info) {
-  if (info && !info.error) return info.status >= 400 && !isProductUrl(info.url);
-  return /^https?:\/\/app\.hb\.biz\//i.test(link);
+  if (info && !info.error) return !info.urun && info.status >= 400 && !isProductUrl(info.url);
+  return !N.hasExtension() && /^https?:\/\/app\.hb\.biz\//i.test(link);
 }
 const SHOT_HINT = () => state.settings.apiKey
   ? 'Bu kısa linki otomatik okuyamıyorum. En hızlısı: ürün sayfasının ekran görüntüsünü al → Paylaş → Fırsat Stüdyo; ad, fiyat ve eski fiyat oradan dolar. Ya da adı elle yaz.'
@@ -556,12 +557,13 @@ async function resolveFromLink() {
   const stale = () => state.resolveCtrl !== ctrl || state.post.id !== postId || state.post.link !== link;
   if ($('#fillNote').dataset.k !== 'busy') showFillNote('Link açılıyor…', 'busy');
   try {
-    const r = await R.resolveLink(s.resolverUrl, link, { signal: ctrl.signal, timeout: 20000 });
+    const useExt = N.hasExtension();
+    const r = useExt ? await N.extRead(link, { signal: ctrl.signal }) : await R.resolveLink(s.resolverUrl, link, { signal: ctrl.signal, timeout: 20000 });
     if (stale()) return;
     p.resolvedLink = link;
-    p.resolveInfo = { url: r.url || '', status: r.status || 0 };
+    p.resolveInfo = { url: r.url || '', status: r.status || 0, urun: !!r.urun };
     if (isProductUrl(r.url)) p.finalUrl = r.url;
-    if ((r.surum || 1) < R.SCRIPT_VERSION && !state.resolverOldWarned) {
+    if (!useExt && (r.surum || 1) < R.SCRIPT_VERSION && !state.resolverOldWarned) {
       state.resolverOldWarned = true;
       toast('Link çözücü kodun eski. Ayarlar → Link çözücü → Kurulum\'dan yeni (tek satırlık) kodu kopyalayıp Apps Script\'te güncelle.', { kind: 'err', timeout: 10000, action: { label: 'Aç', fn: () => openSettings('resolver') } });
     }
@@ -574,7 +576,7 @@ async function resolveFromLink() {
         : `${got.join(', ')} mağaza sayfasından alındı (${secs} sn). Fiyatı kontrol et.`, 'ok');
     }
     if (r.image && !r.blocked && (r.urun || isProductUrl(r.url)) && !p.prod.length) {
-      const blob = await R.fetchImageVia(s.resolverUrl, r.image, { signal: ctrl.signal });
+      const blob = useExt ? await N.extImage(r.image, { signal: ctrl.signal }) : await R.fetchImageVia(s.resolverUrl, r.image, { signal: ctrl.signal });
       if (!stale() && !state.post.prod.length) await addProductImages([blob], { silent: true });
     }
   } catch (e) {
@@ -582,7 +584,7 @@ async function resolveFromLink() {
     console.warn('Link çözücü:', e?.message || e);
     p.resolveInfo = { error: e?.message || String(e) };
     if (!state.fillTask) showFillNote(`Link çözücü: ${e?.message || e}`, '');
-    if (['key', 'access', 'adres', 'network'].includes(e?.code) && !state.resolverWarned) {
+    if (e instanceof R.ResolverError && ['key', 'access', 'adres', 'network'].includes(e?.code) && !state.resolverWarned) {
       state.resolverWarned = true;
       toast(e.message, { kind: 'err', timeout: 9000 });
     }
@@ -1276,6 +1278,11 @@ function openSettings(section) {
   $('#sRotateTheme').checked = s.rotateTheme;
   $('#sBackupKey').checked = s.backupKey;
   $('#sResolver').value = s.resolverUrl;
+  const android = /Android/i.test(navigator.userAgent);
+  $('#readerStatus').textContent = N.hasExtension()
+    ? `Bu tarayıcıda okuyucu eklentisi kurulu (sürüm ${N.extVersion()}). Link yapıştırınca ürün kendiliğinden okunur.`
+    : android ? 'Telefonda: Fırsat Okuyucu uygulamasını kur, mağaza uygulamasında Paylaş → Fırsat Okuyucu de.' : 'Bu tarayıcıda okuyucu eklentisi yok.';
+  $('#readerStatus').dataset.k = N.hasExtension() ? 'ok' : '';
   if (!$('#sResolverTry').value && state.post.link) $('#sResolverTry').value = state.post.link;
   if (!$('#resolverStatus').textContent) setResolverStatus(s.resolverUrl ? 'Kayıtlı. Çalıştığını görmek için Dene\'ye bas.' : '');
   renderStoreSettings();
@@ -1307,22 +1314,25 @@ async function setResolver(raw) {
       ? `Çalışıyor ama kod eski (sürüm ${j.surum || 1}). Kurulum → Kodu kopyala (artık tek satır), Apps Script'te her şeyi silip yapıştır, kaydet; Dağıt → Dağıtımları yönet → kalem → Sürüm: Yeni sürüm → Dağıt. Adres değişmez; bundan sonraki güncellemeler kendiliğinden gelir.`
       : `Çalışıyor (${((Date.now() - t0) / 1000).toFixed(1)} sn).`, old ? 'err' : 'ok');
     const test = $('#sResolverTry').value.trim();
-    if (!old && /^https?:\/\//i.test(test)) await traceResolver(url, test);
+    if (!old && /^https?:\/\//i.test(test)) await traceReader(test, url);
   } catch (e) {
     s.resolverUrl = url; saveSettings();
     setResolverStatus(e.message, 'err');
   }
 }
 // Ayarlar'da bir linkin nasıl açıldığını adım adım göster (sorun ararken ekran görüntüsü alınabilsin)
-async function traceResolver(base, link) {
+async function traceReader(link, base = '') {
   const box = $('#resolverTrace');
   box.hidden = false;
   box.textContent = 'Link deneniyor…';
   const t0 = Date.now();
+  const useExt = !base && N.hasExtension();
+  if (!useExt && !base) base = state.settings.resolverUrl;
+  if (!useExt && !base) { box.textContent = 'Bu cihazda okuyucu yok: PC\'de eklentiyi kur, Android\'de Fırsat Okuyucu uygulamasıyla paylaş ya da bulut çözücüyü ekle.'; return; }
   try {
-    const r = await R.resolveLink(base, link, { timeout: 25000 });
+    const r = useExt ? await N.extRead(link) : await R.resolveLink(base, link, { timeout: 25000 });
     const host = (u) => { try { const x = new URL(u); return x.hostname.replace(/^www\./, '') + (x.pathname.length > 1 ? x.pathname.slice(0, 38) + (x.pathname.length > 38 ? '…' : '') : ''); } catch { return String(u).slice(0, 50); } };
-    const lines = [`${((Date.now() - t0) / 1000).toFixed(1)} sn · çözücü sürüm ${r.surum || 1}`];
+    const lines = [`${((Date.now() - t0) / 1000).toFixed(1)} sn · ${useExt ? `eklenti ${N.extVersion()}` : `çözücü sürüm ${r.surum || 1}`}`];
     for (const d of r.denemeler || []) lines.push(`${d.ua}: ${(d.iz || []).map((x) => `${x.s || '×'}${x.sv ? ` [${x.sv}${x.t ? `: ${x.t}` : ''}]` : x.t ? ` [${x.t}]` : ''}${x.hata ? ` ${x.hata}` : ''}`).join(' → ')} · ${host(d.url)}${d.ad ? ' · ad ✓' : ''}${d.fiyat ? ' · fiyat ✓' : ''}`);
     if (!r.denemeler) lines.push(`son adres: ${host(r.url)} (${r.status || '?'})`);
     const name = (r.urun || isProductUrl(r.url)) && !r.blocked ? cleanPageTitle(r.title) : '';
@@ -1335,6 +1345,12 @@ async function traceResolver(base, link) {
   }
 }
 function applyHashConfig() {
+  const payload = N.readPayload(location.hash);
+  if (payload) {
+    history.replaceState(null, '', location.pathname + location.search);
+    applyReaderPayload(payload).catch((e) => { console.warn(e); toast(`Okuyucu bilgisi alınamadı: ${e.message}`, { kind: 'err' }); });
+    return;
+  }
   const h = new URLSearchParams(location.hash.replace(/^#/, ''));
   const v = h.get('cozucu');
   if (!v) return;
@@ -1343,6 +1359,37 @@ function applyHashConfig() {
   state.settings.resolverUrl = v.trim();
   saveSettings.flush();
   toast('Link çözücü eklendi. Kısa linkler artık açılacak.', { timeout: 6000 });
+}
+// Android "Fırsat Okuyucu" uygulamasından gelen ürün (link telefonda, gerçek tarayıcı motoruyla okundu)
+async function applyReaderPayload(d) {
+  const url = extractUrl(String(d.link || '')) || extractUrl(String(d.paylasim || ''));
+  if (!url) { toast('Okuyucudan link gelmedi.', { kind: 'err' }); return; }
+  $('#dlgSettings').open && $('#dlgSettings').close();
+  if (hasContent()) state.post = newPost();
+  state.suggestions = [];
+  const p = state.post;
+  p.sharedText = String(d.paylasim || '').replace(/\s+/g, ' ').slice(0, 200);
+  p.resolvedLink = url; // okuma telefonda yapıldı, bulut çözücüye gerek yok
+  p.resolveInfo = { url: d.son || url, status: d.durum || (d.ad ? 200 : 0), urun: !!d.ad };
+  if (isProductUrl(d.son || '')) p.finalUrl = d.son;
+  syncForm();
+  setLink(url, { silent: true, auto: false });
+  const got = applyResolved({ url: d.son || url, title: d.ad || '', price: d.fiyat || '', old: d.eski || '', currency: d.para || '', urun: !!d.ad, blocked: !!d.engel, status: p.resolveInfo.status });
+  if (!p.name) {
+    const hint = cleanShareText(String(d.paylasim || ''), url);
+    if (hint) { p.name = hint; p.nameSrc = 'share'; applyAutoTitles(true); }
+  }
+  if (typeof d.gorsel === 'string' && d.gorsel.startsWith('data:image/')) {
+    try { await addProductImages([dataURLToBlob(d.gorsel)], { silent: true }); got.push('fotoğraf'); } catch (e) { console.warn(e); }
+  }
+  syncForm();
+  maybeAdaptRecipe();
+  changed();
+  saveDraft();
+  showPane('edit');
+  const secs = d.sure ? ` (${Math.max(1, Math.round(d.sure / 1000))} sn)` : '';
+  showFillNote(got.length ? `${got.join(', ')} telefonda okundu${secs}. Fiyatı kontrol et.` : `Okuyucu bu sayfayı okuyamadı${d.hata ? ` (${d.hata})` : ''}. ${SHOT_HINT()}`, got.length ? 'ok' : '');
+  if (state.settings.apiKey && p.name) autoFill();
 }
 function onSettingsClosed() {
   buildSelectsAfterSettings();
@@ -1460,6 +1507,13 @@ async function applyShared(sh) {
 async function handleLaunch() {
   applyHashConfig();
   window.addEventListener('hashchange', applyHashConfig);
+  // Uygulama zaten açıkken Android okuyucusu yeni bir ürünle açarsa
+  window.launchQueue?.setConsumer?.((lp) => {
+    try {
+      const u = new URL(lp.targetURL);
+      if (u.hash && u.hash !== location.hash) { history.replaceState(null, '', u.pathname + u.search + u.hash); applyHashConfig(); }
+    } catch { /* yok say */ }
+  });
   const q = new URLSearchParams(location.search);
   if (q.has('share')) { try { const sh = await sharedTake(); if (sh) await applyShared(sh); } catch (e) { console.warn(e); } }
   if (q.has('new')) newPostFlow();
@@ -1736,6 +1790,11 @@ function bindEvents() {
   $('#sTxtModel').addEventListener('change', (e) => { state.settings.textModel = e.target.value; saveSettings(); });
   $('#sSize').addEventListener('change', (e) => { state.settings.imageSize = e.target.value; saveSettings(); });
   $('#sResolver').addEventListener('change', (e) => setResolver(e.target.value));
+  $('#btnReaderTest').addEventListener('click', () => {
+    const link = $('#sResolverTry').value.trim();
+    if (!/^https?:\/\//i.test(link)) { toast('Önce denenecek linki yapıştır.'); $('#sResolverTry').focus(); return; }
+    traceReader(link);
+  });
   $('#btnResolverTest').addEventListener('click', () => setResolver($('#sResolver').value));
   $('#btnResolverCode').addEventListener('click', async () => {
     const s = state.settings;

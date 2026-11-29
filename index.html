@@ -347,9 +347,43 @@
       </div>
     </section>
 
+    <section class="set" id="set-reader">
+      <h3>Kısa link okuyucu</h3>
+      <p class="hint">Kısa linkleri (app.hb.biz, amzn.eu, sl.n11.com) senin cihazında, gerçek bir tarayıcı gibi açar; ürün adını, fiyatı ve fotoğrafı okur. Hepsiburada gibi sunucudan gelen okumaları engelleyen mağazalarda da çalışır.</p>
+      <p class="hint" id="readerStatus" role="status"></p>
+      <div class="reader-grid">
+        <div class="reader-card">
+          <h4>Android telefon</h4>
+          <a class="btn strong" href="./indir/firsat-okuyucu.apk" download>Fırsat Okuyucu'yu indir (APK)</a>
+          <ol class="steps">
+            <li>İndirilen dosyayı aç. "Bilinmeyen uygulamalar" izni sorarsa Chrome'a izin ver → Yükle.</li>
+            <li>Mağaza uygulamasında ürünü aç → Paylaş → <b>Fırsat Okuyucu</b>.</li>
+            <li>Birkaç saniye içinde Fırsat Stüdyosu ad, fiyat ve fotoğrafla açılır.</li>
+          </ol>
+        </div>
+        <div class="reader-card">
+          <h4>PC (Chrome)</h4>
+          <a class="btn strong" href="./indir/firsat-eklenti.zip" download>Chrome eklentisini indir (zip)</a>
+          <ol class="steps">
+            <li>Zip'i bir klasöre çıkar.</li>
+            <li>Adres çubuğuna <b>chrome://extensions</b> yaz → sağ üstten Geliştirici modu'nu aç → Paketlenmemiş öğe yükle → klasörü seç.</li>
+            <li>Fırsat Stüdyosu'nu yenile. Link yapıştırınca ürün kendiliğinden okunur.</li>
+          </ol>
+        </div>
+      </div>
+      <div class="field">
+        <label for="sResolverTry">Denenecek link <span class="hint-inline">Dene'ye basınca adım adım gösterir</span></label>
+        <div class="input-row">
+          <input id="sResolverTry" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://app.hb.biz/…">
+          <button class="btn strong" id="btnReaderTest" type="button">Dene</button>
+        </div>
+        <pre class="trace" id="resolverTrace" hidden></pre>
+      </div>
+    </section>
+
     <section class="set" id="set-resolver">
-      <h3>Link çözücü (isteğe bağlı, ücretsiz)</h3>
-      <p class="hint">Kısa linkleri (amzn.eu, app.hb.biz, sl.n11.com) açar; ürün adını, fiyatı ve ürün fotoğrafını mağaza sayfasından birkaç saniyede okur. Senin Google hesabında çalışan küçük bir Google Apps Script'tir, bir kez kurulur.</p>
+      <h3>Bulut çözücü (isteğe bağlı, ücretsiz)</h3>
+      <p class="hint">Okuyucu olmayan cihazlar için: kısa linkleri senin Google hesabında çalışan küçük bir Google Apps Script açar. Bazı mağazalar (Hepsiburada) bu yoldan gelen okumaları engeller.</p>
       <div class="field">
         <label for="sResolver">Çözücü adresi</label>
         <div class="input-row">
@@ -357,11 +391,6 @@
           <button class="btn strong" id="btnResolverTest" type="button">Dene</button>
         </div>
         <p class="hint" id="resolverStatus" role="status"></p>
-      </div>
-      <div class="field">
-        <label for="sResolverTry">Denenecek link <span class="hint-inline">Dene'ye basınca adım adım gösterir</span></label>
-        <input id="sResolverTry" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://app.hb.biz/…">
-        <pre class="trace" id="resolverTrace" hidden></pre>
       </div>
       <details class="more">
         <summary>Kurulum (bir kez, 2 dakika)</summary>
