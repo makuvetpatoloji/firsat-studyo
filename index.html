@@ -342,6 +342,11 @@
         <div class="field"><label for="sTxtModel">Metin modeli</label><select id="sTxtModel"></select></div>
         <div class="field"><label for="sImgModel">Görsel modeli (API modu)</label><select id="sImgModel"></select></div>
       </div>
+      <div class="field">
+        <button class="btn" id="btnSpeed" type="button">Hız testi</button>
+        <span class="hint-inline">Modellerin yanıt süresini ölçer, yavaşsa en hızlısını seçer.</span>
+        <pre class="trace" id="speedOut" hidden></pre>
+      </div>
       <div class="field"><label for="sSize">Görsel çözünürlüğü (API modu)</label>
         <select id="sSize"><option value="1K">1K, hızlı</option><option value="2K">2K, önerilen</option><option value="4K">4K, en net</option></select>
       </div>

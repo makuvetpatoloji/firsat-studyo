@@ -12,7 +12,7 @@ import { Composer, loadFonts, THEMES } from './composer.js';
 import { normalizeImage, blobToBase64, bitmapOf, makeThumb, blobToDataURL, dataURLToBlob, isImageFile } from './img.js';
 import { shareFiles, copyText, copyImage, downloadBlob, canShareFiles } from './share.js';
 
-const APP_VERSION = '1.3.0';
+const APP_VERSION = '1.3.1';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const isTouch = () => matchMedia('(pointer: coarse)').matches;
@@ -971,6 +971,12 @@ async function fillFromShot(file) {
     btn.setAttribute('aria-busy', 'false');
   }
 }
+// Kullanıcının hesabında görünen en yeni "lite" model + bilinen hızlı takma ad
+function fastModels() {
+  const list = state.settings.models?.text || [];
+  const lite = list.find((m) => /flash-lite/.test(m.id) && !/preview|exp/.test(m.id)) || list.find((m) => /flash-lite/.test(m.id));
+  return [lite?.id, 'gemini-flash-lite-latest'].filter(Boolean);
+}
 async function suggestComments() {
   const p = state.post, s = state.settings;
   if (!s.apiKey) { needKey('Yorum önerisi için ücretsiz Gemini API anahtarı ekle.'); return; }
@@ -979,7 +985,7 @@ async function suggestComments() {
   btn.setAttribute('aria-busy', 'true');
   try {
     const res = await G.generateText({
-      key: s.apiKey, model: s.textModel, budget: 15000, timeout: 12000, parallel: 2,
+      key: s.apiKey, model: s.textModel, budget: 30000, timeout: 25000, parallel: 3, prefer: fastModels(),
       parts: [{ text: buildCommentsPrompt({ post: p, storeName: curStore()?.name, pct: discount(p.price, p.old) }) }],
       accept: (r) => { const a = G.parseJSONLoose(r.text); return Array.isArray(a) && a.some((x) => str(x)) ? a : null; },
     });
@@ -996,7 +1002,7 @@ async function aiTitles() {
   btn.setAttribute('aria-busy', 'true');
   try {
     const res = await G.generateText({
-      key: s.apiKey, model: s.textModel, budget: 15000, timeout: 12000, parallel: 2,
+      key: s.apiKey, model: s.textModel, budget: 30000, timeout: 25000, parallel: 3, prefer: fastModels(),
       parts: [{ text: buildTitlesPrompt(p.name) }],
       accept: (r) => { const o = G.parseJSONLoose(r.text); return o && (str(o.gorsel_baslik_1) || str(o.gorsel_baslik_2)) ? o : null; },
     });
@@ -1390,6 +1396,41 @@ async function applyReaderPayload(d) {
   const secs = d.sure ? ` (${Math.max(1, Math.round(d.sure / 1000))} sn)` : '';
   showFillNote(got.length ? `${got.join(', ')} telefonda okundu${secs}. Fiyatı kontrol et.` : `Okuyucu bu sayfayı okuyamadı${d.hata ? ` (${d.hata})` : ''}. ${SHOT_HINT()}`, got.length ? 'ok' : '');
   if (state.settings.apiKey && p.name) autoFill();
+}
+async function speedTest() {
+  const s = state.settings;
+  if (!s.apiKey) { toast('Önce API anahtarını ekle.'); return; }
+  const btn = $('#btnSpeed'), box = $('#speedOut');
+  const list = (s.models?.text || []).map((m) => m.id);
+  const models = [...new Set([s.textModel || list[0], ...fastModels(), list.find((m) => /^gemini-\d[\d.]*-flash$/.test(m)), 'gemini-2.5-flash'].filter(Boolean))].slice(0, 5);
+  btn.setAttribute('aria-busy', 'true');
+  box.hidden = false;
+  box.textContent = `Deneniyor: ${models.join(', ')}…`;
+  try {
+    // Her model bitince satırı hemen göster
+    const line = (r) => `${r.ok ? '✓' : '×'} ${r.model}: ${(r.ms / 1000).toFixed(1)} sn${r.ok ? '' : ` · ${r.code === 'timeout' ? 'zaman aşımı' : r.msg}`}`;
+    const rows = models.map((m) => `… ${m}`);
+    const res = await Promise.all(models.map((m, i) => G.speedTest({ key: s.apiKey, models: [m], timeout: 20000 }).then(([r]) => {
+      rows[i] = line(r);
+      box.textContent = rows.join('\n');
+      return r;
+    })));
+    const lines = res.map(line);
+    const best = res.filter((r) => r.ok).sort((a, b) => a.ms - b.ms)[0];
+    const cur = res.find((r) => r.model === s.textModel);
+    if (best && (!cur || !cur.ok || cur.ms > best.ms * 2 + 1500)) {
+      if (!(s.models?.text || []).some((m) => m.id === best.model)) s.models = { ...s.models, text: [{ id: best.model, name: best.model }, ...(s.models?.text || [])] };
+      s.textModel = best.model;
+      saveSettings();
+      fillModelSelects();
+      lines.push(`Metin modeli en hızlısı olan ${best.model} yapıldı.`);
+    } else if (!best) {
+      lines.push('Hiçbir model yanıt vermedi: internet bağlantısını ve API anahtarını kontrol et.');
+    }
+    box.textContent = lines.join('\n');
+  } finally {
+    btn.setAttribute('aria-busy', 'false');
+  }
 }
 function onSettingsClosed() {
   buildSelectsAfterSettings();
@@ -1788,6 +1829,7 @@ function bindEvents() {
   $('#sKey').addEventListener('change', (e) => { state.settings.apiKey = e.target.value.trim(); saveSettings(); updateEngine(); });
   $('#sImgModel').addEventListener('change', (e) => { state.settings.imageModel = e.target.value; saveSettings(); });
   $('#sTxtModel').addEventListener('change', (e) => { state.settings.textModel = e.target.value; saveSettings(); });
+  $('#btnSpeed').addEventListener('click', speedTest);
   $('#sSize').addEventListener('change', (e) => { state.settings.imageSize = e.target.value; saveSettings(); });
   $('#sResolver').addEventListener('change', (e) => setResolver(e.target.value));
   $('#btnReaderTest').addEventListener('click', () => {

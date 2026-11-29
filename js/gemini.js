@@ -3,7 +3,7 @@ import { b64ToBlob } from './img.js';
 
 const API = 'https://generativelanguage.googleapis.com';
 export const IMAGE_FALLBACKS = ['gemini-nano-banana-2.1', 'gemini-3.1-flash-image', 'gemini-3-pro-image', 'gemini-2.5-flash-image'];
-export const TEXT_FALLBACKS = ['gemini-2.5-flash', 'gemini-flash-latest', 'gemini-2.5-flash-lite'];
+export const TEXT_FALLBACKS = ['gemini-2.5-flash', 'gemini-flash-lite-latest', 'gemini-flash-latest', 'gemini-2.5-flash-lite'];
 // Ücretsiz katmanda web araması yalnızca Gemini 2.x modellerinde var
 const GROUNDED_FALLBACKS = ['gemini-2.5-flash', 'gemini-2.5-flash-lite'];
 
@@ -276,6 +276,7 @@ export async function generateImage(opts) {
 // ---------- Metin üretimi (ürün bilgisi, yorum, başlık)
 // Hız için: düşünme kapalı/düşük, birkaç yol AYNI ANDA denenir, geçerli ilk yanıt kazanır, diğerleri iptal edilir.
 function thinkingFor(m) {
+  if (/lite/.test(m)) return null; // Lite modeller zaten neredeyse hiç düşünmez
   if (/^gemini-3/.test(m) || /^gemini-(flash|pro)-latest$/.test(m)) return { thinkingLevel: 'low' };
   if (/^gemini-2\.5-flash(-preview[\w-]*)?$/.test(m)) return { thinkingBudget: 0 };
   return null;
@@ -287,7 +288,7 @@ const cancelled = () => new GeminiError('cancelled', 'İşlem iptal edildi.');
 const GO_ON = ['billing', 'rate', 'bad_request', 'model', 'noimage', 'server', 'timeout', 'unreadable', 'cancelled'];
 const ERR_RANK = ['auth', 'region', 'network', 'unreadable', 'timeout', 'billing', 'rate', 'server', 'model', 'bad_request', 'noimage'];
 
-function planText(primary, tools, requireUrl) {
+function planText(primary, tools, requireUrl, prefer = []) {
   const out = [];
   const add = (m, t) => {
     if (!m || noQuota.has(`${m}|${toolKey(t)}`)) return;
@@ -302,6 +303,7 @@ function planText(primary, tools, requireUrl) {
     if (!requireUrl) add(primary, null);
   } else {
     add(primary, null);
+    for (const m of prefer) add(m, null); // hızlı (lite) modeller ilk dalgada yarışsın
     for (const m of TEXT_FALLBACKS) add(m, null);
   }
   if (!out.length) out.push([primary, tools]);
@@ -362,9 +364,10 @@ function race(batch, opts) {
 
 // parallel: aynı anda kaç yol denensin; accept(res): yanıtı doğrula ve ayrıştırılmış veriyi döndür (yoksa geçersiz say)
 // budget: toplam süre sınırı (ms), timeout: tek istek sınırı (ms)
-export async function generateText({ key, model, parts, tools = null, signal, onStatus, timeout = 20000, budget = 0, requireUrl = false, accept = null, parallel = 2 }) {
+export async function generateText({ key, model, parts, tools = null, signal, onStatus, timeout = 20000, budget = 0, requireUrl = false, accept = null, parallel = 2, prefer = [] }) {
   if (!key) throw new GeminiError('auth', 'Gemini API anahtarı girilmemiş.');
-  const attempts = planText(model || TEXT_FALLBACKS[0], tools, requireUrl);
+  const t0 = Date.now();
+  const attempts = planText(model || TEXT_FALLBACKS[0], tools, requireUrl, prefer);
   const deadline = Date.now() + (budget || timeout * 2);
   const remaining = () => deadline - Date.now();
   const timeoutFor = () => Math.max(3000, Math.min(timeout, remaining()));
@@ -385,6 +388,33 @@ export async function generateText({ key, model, parts, tools = null, signal, on
       if (real.length && real.every((e) => !GO_ON.includes(e.code))) throw real.find((e) => e.code === 'auth') || real[0];
     }
   }
-  for (const c of ERR_RANK) { const e = errs.find((x) => x.code === c); if (e) throw e; }
+  const tried = [...new Set(attempts.slice(0, Math.max(1, parallel) * 2).map(([m]) => m))].join(', ');
+  for (const c of ERR_RANK) {
+    const e = errs.find((x) => x.code === c);
+    if (!e) continue;
+    if (c === 'timeout') e.message = `Gemini ${Math.round((Date.now() - t0) / 1000)} sn içinde yanıt vermedi (${tried}). Ayarlar → Gemini → Hız testi ile en hızlı modeli seç.`;
+    throw e;
+  }
   throw errs[0] || new GeminiError('timeout', 'Gemini zamanında yanıt vermedi.');
+}
+
+// Her modele kısa bir istek atıp süresini ölçer (Ayarlar → Hız testi)
+export async function speedTest({ key, models, timeout = 30000 }) {
+  const parts = [{ text: 'Yalnızca "tamam" yaz.' }];
+  return Promise.all(models.map(async (m) => {
+    const t0 = Date.now();
+    try {
+      const thinking = thinkingFor(m);
+      const body = { contents: [{ role: 'user', parts }], ...(thinking ? { generationConfig: { thinkingConfig: thinking } } : {}) };
+      try {
+        await request(`/v1beta/models/${encodeURIComponent(m)}:generateContent`, { key, body, timeout });
+      } catch (e) {
+        if (!(thinking && e.code === 'bad_request')) throw e;
+        await request(`/v1beta/models/${encodeURIComponent(m)}:generateContent`, { key, body: { contents: body.contents }, timeout });
+      }
+      return { model: m, ms: Date.now() - t0, ok: true };
+    } catch (e) {
+      return { model: m, ms: Date.now() - t0, ok: false, code: e.code, msg: e.message };
+    }
+  }));
 }
