@@ -485,13 +485,13 @@
 
 <dialog id="dlgHandoff" class="mini" aria-labelledby="hHandoff">
   <h2 id="hHandoff">Gemini'ye nasıl gönderelim?</h2>
-  <p class="hint">Gemini uygulaması fotoğrafları alıyor ama yanındaki yazıyı (istemi) almıyor.</p>
+  <p class="hint">Gemini uygulaması fotoğrafları alıyor ama yanındaki yazıyı (istemi) almıyor; bu Gemini'nin kendi sınırı.</p>
   <p class="hint"><b>Fotoğraflarla:</b> <span id="hoCount">1</span> fotoğraf gider, istem panoya kopyalanır. Gemini'de yazı kutusuna dokunup pano önerisine (ya da uzun bas → Yapıştır) basman gerekir. Ürün birebir aynı çıkar.</p>
   <p class="hint"><b>Fotoğrafsız:</b> İstem kendiliğinden gider, Gemini ürünü webde bulur. Bir dokunuş daha az ama ürün görünümü daha az kesin olur.</p>
   <label class="check"><input type="checkbox" id="hoRemember"> Seçimimi hatırla</label>
   <div class="btn-row">
-    <button class="btn primary" type="button" data-ho="photos">Fotoğraflarla gönder</button>
-    <button class="btn" type="button" data-ho="text">Fotoğrafsız gönder</button>
+    <button class="btn primary" type="button" data-ho="text">Fotoğrafsız: istem kendiliğinden gitsin</button>
+    <button class="btn" type="button" data-ho="photos">Fotoğraflarla: istemi ben yapıştırırım</button>
     <button class="btn" type="button" data-ho="cancel">Vazgeç</button>
   </div>
 </dialog>
