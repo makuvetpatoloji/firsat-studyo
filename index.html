@@ -309,6 +309,13 @@
         <button type="button" role="radio" data-v="api">Gemini API</button>
       </div>
       <p class="hint">Gemini uygulaması: Plus aboneliğinle, ek ücret yok; uygulama istemi ve referansları Gemini'ye gönderir, çıkan görseli Paylaş ile geri alırsın. Gemini API: tamamen otomatik, ama görsel üretimi için AI Studio'da faturalandırma gerekir (görsel başına ücret).</p>
+      <div class="field"><label for="sHandoff">Telefonda ürün fotoğrafı varken Gemini'ye</label>
+        <select id="sHandoff">
+          <option value="">Her seferinde sor</option>
+          <option value="photos">Fotoğraflarla gönder (istemi yapıştırırım)</option>
+          <option value="text">Fotoğrafsız gönder (istem kendiliğinden gitsin)</option>
+        </select>
+      </div>
     </section>
 
     <section class="set" id="set-me">
@@ -473,6 +480,19 @@
     <button class="btn" type="button" data-choice="prod">Ürün görseli</button>
     <button class="btn" type="button" data-choice="shot">Bilgileri doldur</button>
     <button class="btn" type="button" data-choice="cancel">Vazgeç</button>
+  </div>
+</dialog>
+
+<dialog id="dlgHandoff" class="mini" aria-labelledby="hHandoff">
+  <h2 id="hHandoff">Gemini'ye nasıl gönderelim?</h2>
+  <p class="hint">Gemini uygulaması fotoğrafları alıyor ama yanındaki yazıyı (istemi) almıyor.</p>
+  <p class="hint"><b>Fotoğraflarla:</b> <span id="hoCount">1</span> fotoğraf gider, istem panoya kopyalanır. Gemini'de yazı kutusuna dokunup pano önerisine (ya da uzun bas → Yapıştır) basman gerekir. Ürün birebir aynı çıkar.</p>
+  <p class="hint"><b>Fotoğrafsız:</b> İstem kendiliğinden gider, Gemini ürünü webde bulur. Bir dokunuş daha az ama ürün görünümü daha az kesin olur.</p>
+  <label class="check"><input type="checkbox" id="hoRemember"> Seçimimi hatırla</label>
+  <div class="btn-row">
+    <button class="btn primary" type="button" data-ho="photos">Fotoğraflarla gönder</button>
+    <button class="btn" type="button" data-ho="text">Fotoğrafsız gönder</button>
+    <button class="btn" type="button" data-ho="cancel">Vazgeç</button>
   </div>
 </dialog>
 

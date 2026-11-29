@@ -12,7 +12,7 @@ import { Composer, loadFonts, THEMES } from './composer.js';
 import { normalizeImage, blobToBase64, bitmapOf, makeThumb, blobToDataURL, dataURLToBlob, isImageFile } from './img.js';
 import { shareFiles, copyText, copyImage, downloadBlob, canShareFiles } from './share.js';
 
-const APP_VERSION = '1.3.1';
+const APP_VERSION = '1.3.2';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const isTouch = () => matchMedia('(pointer: coarse)').matches;
@@ -77,7 +77,7 @@ function defaultSettings() {
     igLinkLine: '🔗 Ürün Linki Profilimde ve Hikayemde', igKeepLink: false, igBold: false,
     igHashtags: '#teknoyaşam #fırsat #indirim #teknoloji #oyunbilgisayarı',
     amazonTag: '', bannerColor: '#0E1A29', exportType: 'image/jpeg', rotateTheme: false, lastTheme: 'steps',
-    resolverUrl: '', resolverDraftKey: '',
+    resolverUrl: '', resolverDraftKey: '', handoffChoice: '',
     person: [], personGender: 'male', style: null, setupDismissed: false, backupKey: false, recent: [], stores,
   };
 }
@@ -575,7 +575,7 @@ async function resolveFromLink() {
         ? `Ürün adı linkten çıkarıldı; mağaza sayfası okunamadı (${resolveSummary(p.resolveInfo)}). Fiyatı yaz.`
         : `${got.join(', ')} mağaza sayfasından alındı (${secs} sn). Fiyatı kontrol et.`, 'ok');
     }
-    if (r.image && !r.blocked && (r.urun || isProductUrl(r.url)) && !p.prod.length) {
+    if (r.image && !r.blocked && !LOGO_RE.test(r.image) && (r.urun || isProductUrl(r.url)) && !p.prod.length) {
       const blob = useExt ? await N.extImage(r.image, { signal: ctrl.signal }) : await R.fetchImageVia(s.resolverUrl, r.image, { signal: ctrl.signal });
       if (!stale() && !state.post.prod.length) await addProductImages([blob], { silent: true });
     }
@@ -592,6 +592,7 @@ async function resolveFromLink() {
     if (state.resolveCtrl === ctrl) state.resolveCtrl = null;
   }
 }
+const LOGO_RE = /logo|favicon|sprite|placeholder|default[-_.]|no[-_]?image|og[-_]?image|share[-_]?image|social|apple-touch|icon[-_.]|\/static\/(img|images|assets)\//i;
 function resolveSummary(info) {
   if (!info) return '';
   if (info.error) return info.error;
@@ -703,17 +704,19 @@ function chooseImageUse(blob) {
 }
 
 // ---------- Gemini uygulaması akışı (Plus)
-function handoff() {
+function handoff({ photos = true } = {}) {
   const p = state.post, s = state.settings, store = curStore();
   const r = ensureRecipe();
-  const hasMe = r.scene === 'pose' && p.useMe && s.person.length > 0;
+  const hasMe = photos && r.scene === 'pose' && p.useMe && s.person.length > 0;
   const files = [];
   const ext = (b) => (/png/.test(b.type) ? 'png' : /webp/.test(b.type) ? 'webp' : 'jpg');
-  p.prod.slice(0, 6).forEach((x, i) => files.push(new File([x.blob], `urun-${i + 1}.${ext(x.blob)}`, { type: x.blob.type || 'image/jpeg' })));
+  const prod = photos ? p.prod.slice(0, 6) : [];
+  prod.forEach((x, i) => files.push(new File([x.blob], `urun-${i + 1}.${ext(x.blob)}`, { type: x.blob.type || 'image/jpeg' })));
   if (hasMe) s.person.slice(0, 3).forEach((b, i) => files.push(new File([b], `ben-${i + 1}.${ext(b)}`, { type: b.type || 'image/jpeg' })));
-  const hasLogo = p.mode === 'full' && !!store?.logoSquare;
+  const hasLogo = photos && p.mode === 'full' && !!store?.logoSquare;
   if (hasLogo) files.push(new File([store.logoSquare], `logo.${ext(store.logoSquare)}`, { type: store.logoSquare.type || 'image/png' }));
-  const prompt = buildImagePrompt({ post: p, store, settings: s, recipe: r, scene: r.scene, hasMe, prodCount: Math.min(6, p.prod.length), useSearch: p.search && !p.prod.length, hasLogo, hasStyle: false, target: 'app' });
+  // Fotoğraf gitmiyorsa Gemini ürünü webde bulsun
+  const prompt = buildImagePrompt({ post: p, store, settings: s, recipe: r, scene: r.scene, hasMe, prodCount: prod.length, useSearch: (p.search || !photos) && !prod.length, hasLogo, hasStyle: false, target: 'app' });
   return { files, prompt, hasMe };
 }
 async function sendToGemini() {
@@ -730,7 +733,27 @@ async function sendToGemini() {
     return;
   }
   if (!p.t1 && !p.t2) applyAutoTitles(true);
-  const { files, prompt } = handoff();
+  // Telefonda Gemini uygulaması fotoğrafla birlikte gelen yazıyı almıyor: önce nasıl gönderileceğini sor
+  if (isTouch() && navigator.share && handoff().files.length && !s.handoffChoice) { askHandoff(); return; }
+  await shareToGemini({ photos: s.handoffChoice !== 'text' });
+}
+function askHandoff() {
+  const dlg = $('#dlgHandoff');
+  $('#hoCount').textContent = String(handoff().files.length);
+  $('#hoRemember').checked = false;
+  dlg.onclick = async (e) => {
+    const b = e.target.closest('[data-ho]');
+    if (!b) return;
+    dlg.close();
+    if (b.dataset.ho === 'cancel') return;
+    if ($('#hoRemember').checked) { state.settings.handoffChoice = b.dataset.ho; saveSettings(); }
+    await shareToGemini({ photos: b.dataset.ho === 'photos' });
+  };
+  dlg.showModal();
+}
+async function shareToGemini({ photos = true } = {}) {
+  const p = state.post;
+  const { files, prompt } = handoff({ photos });
   await copyText(prompt);
   p.awaiting = Date.now();
   consumeRecipe();
@@ -740,7 +763,9 @@ async function sendToGemini() {
     try {
       const ok = await shareFiles({ files, text: prompt });
       if (ok) {
-        toast("Listeden Gemini'yi seç ve gönder. İstem panoda da var. Görsel çıkınca Paylaş → Fırsat Stüdyosu.", { timeout: 10000 });
+        toast(files.length
+          ? "Gemini'de yazı kutusuna dokun, pano önerisine bas (ya da uzun bas → Yapıştır) ve gönder. Görsel çıkınca Paylaş → Fırsat Stüdyosu."
+          : "Gemini'de gönder'e bas. Görsel çıkınca Paylaş → Fırsat Stüdyosu.", { timeout: 12000 });
         return;
       }
     } catch (e) {
@@ -1284,6 +1309,7 @@ function openSettings(section) {
   $('#sRotateTheme').checked = s.rotateTheme;
   $('#sBackupKey').checked = s.backupKey;
   $('#sResolver').value = s.resolverUrl;
+  $('#sHandoff').value = s.handoffChoice || '';
   const android = /Android/i.test(navigator.userAgent);
   $('#readerStatus').textContent = N.hasExtension()
     ? `Bu tarayıcıda okuyucu eklentisi kurulu (sürüm ${N.extVersion()}). Link yapıştırınca ürün kendiliğinden okunur.`
@@ -1385,7 +1411,7 @@ async function applyReaderPayload(d) {
     const hint = cleanShareText(String(d.paylasim || ''), url);
     if (hint) { p.name = hint; p.nameSrc = 'share'; applyAutoTitles(true); }
   }
-  if (typeof d.gorsel === 'string' && d.gorsel.startsWith('data:image/')) {
+  if (typeof d.gorsel === 'string' && d.gorsel.startsWith('data:image/') && !LOGO_RE.test(String(d.gorselAdres || ''))) {
     try { await addProductImages([dataURLToBlob(d.gorsel)], { silent: true }); got.push('fotoğraf'); } catch (e) { console.warn(e); }
   }
   syncForm();
@@ -1830,6 +1856,7 @@ function bindEvents() {
   $('#sImgModel').addEventListener('change', (e) => { state.settings.imageModel = e.target.value; saveSettings(); });
   $('#sTxtModel').addEventListener('change', (e) => { state.settings.textModel = e.target.value; saveSettings(); });
   $('#btnSpeed').addEventListener('click', speedTest);
+  $('#sHandoff').addEventListener('change', (e) => { state.settings.handoffChoice = e.target.value; saveSettings(); });
   $('#sSize').addEventListener('change', (e) => { state.settings.imageSize = e.target.value; saveSettings(); });
   $('#sResolver').addEventListener('change', (e) => setResolver(e.target.value));
   $('#btnReaderTest').addEventListener('click', () => {

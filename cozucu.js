@@ -214,6 +214,7 @@
     }
     if (!o.urun && /captcha|robot check|automated access|are you a robot|access denied/i.test(html.slice(0, 60000))) o.blocked = true;
     if (o.image) o.image = tamAdres(cevir(o.image), url);
+    if (/logo|favicon|sprite|placeholder|default[-_.]|no[-_]?image|og[-_]?image|share[-_]?image|social|apple-touch|icon[-_.]|\/static\/(img|images|assets)\//i.test(o.image || '')) o.image = '';
     return o;
   }
 

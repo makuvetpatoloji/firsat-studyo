@@ -1,4 +1,4 @@
-/* Fırsat Stüdyosu · sayfa okuyucu (sürüm 1)
+/* Fırsat Stüdyosu · sayfa okuyucu (sürüm 2)
  * Açılmış bir ürün sayfasından ad, fiyat, eski fiyat ve fotoğrafı okur.
  * Android uygulaması (gizli WebView) ve Chrome eklentisi (arka plan sekmesi) bunu sayfanın içinde çalıştırır.
  * Kullanım: firsatOku(document, location.href) → { url, title, price, old, currency, image, urun, blocked, ogType }
@@ -12,6 +12,9 @@ function firsatOku(doc, href) {
     return el ? String(el.getAttribute('content') || '').trim() : '';
   };
   var abs = function (u) { try { return u ? new URL(u, href).href : ''; } catch (e) { return u || ''; } };
+  // Mağaza logosu, ikon ya da genel paylaşım görseli ürün fotoğrafı değildir
+  var logoMu = function (u) { return !u || /logo|favicon|sprite|placeholder|default[-_.]|no[-_]?image|og[-_]?image|share[-_]?image|social|apple-touch|icon[-_.]|\/static\/(img|images|assets)\//i.test(u); };
+  var imgSrc = function (el) { return el ? (el.getAttribute('data-original') || el.getAttribute('data-src') || el.getAttribute('data-zoom-image') || el.getAttribute('content') || el.getAttribute('href') || el.getAttribute('src') || '') : ''; };
   var urunAdresi = /hepsiburada\.com\/[^?#]*-pm?-[a-z0-9]{6,}|amazon\.[a-z.]+\/(?:[^?#]*\/)?(?:dp|gp\/product)\/[a-z0-9]{10}|n11\.com\/urun\/|incehesap\.com\/[^?#]*-fiyati-\d+|(gaming\.gen\.tr|pckolik\.com|trendyol\.com)\/[^?#]*[a-z0-9]+-[a-z0-9]+-[a-z0-9]+/i;
 
   // 1) JSON-LD Product
@@ -60,6 +63,8 @@ function firsatOku(doc, href) {
     var ho = q('[data-test-id="price-prev-price"]') || q('[data-test-id="prev-price"]') || q('#originalPrice');
     if (txt(ho)) out.old = txt(ho);
   } else if (/n11\.com/i.test(href)) {
+    var ni = q('.unf-p-img-box img') || q('.imgObj img') || q('#unf-p-id img') || q('.product-image img');
+    if (ni && !out.image) out.image = imgSrc(ni);
     var nt = q('h1.proName') || q('h1');
     if (!out.title && txt(nt)) out.title = txt(nt);
     var np = q('.newPrice ins') || q('.unf-p-summary-price');
@@ -76,8 +81,14 @@ function firsatOku(doc, href) {
     out.price = meta('product:price:amount') || meta('og:price:amount') || (ip ? (ip.getAttribute('content') || txt(ip)) : '');
   }
   if (!out.currency) out.currency = meta('product:price:currency') || meta('og:price:currency') || '';
-  if (!out.image) out.image = meta('og:image') || meta('og:image:url') || meta('twitter:image') || '';
+  if (logoMu(out.image)) out.image = '';
+  if (!out.image) out.image = imgSrc(q('img[itemprop="image"]') || q('meta[itemprop="image"]') || q('link[rel="image_src"]'));
+  if (!out.image || logoMu(out.image)) {
+    var og = meta('og:image') || meta('og:image:url') || meta('twitter:image') || '';
+    out.image = logoMu(og) ? '' : og;
+  }
   out.image = abs(out.image);
+  if (logoMu(out.image)) out.image = '';
   if (!out.urun) out.urun = urunAdresi.test(href) || /product/i.test(out.ogType);
   if (!out.urun) {
     var govde = doc.body ? String(doc.body.innerText || doc.body.textContent || '').slice(0, 4000) : '';
