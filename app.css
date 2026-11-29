@@ -280,8 +280,20 @@ label.check { display: flex; align-items: center; gap: 10px; margin: 6px 0 12px;
 label.check input { width: 20px; height: 20px; accent-color: var(--tag); }
 #dlgHandoff p { margin: 0 0 10px; }
 pre.trace { margin: 8px 0 0; padding: 10px 12px; border-radius: var(--r2); background: var(--ink-2); border: 1px solid var(--line-2); color: var(--paper); font: 500 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; word-break: break-word; }
-details.more > summary { cursor: pointer; min-height: 40px; display: flex; align-items: center; color: var(--mute); font-weight: 650; font-size: 14.5px; }
-details.more[open] > summary { color: var(--paper); margin-bottom: 8px; }
+/* Açılır bölümler: dokunulabilir bir satır gibi görünsün */
+details.more > summary { list-style: none; cursor: pointer; min-height: 52px; display: flex; align-items: center; gap: 10px; padding: 8px 12px 8px 14px; border: 1px solid var(--line-2); border-radius: var(--r2); background: var(--ink-2); color: var(--paper); transition: background-color .15s, border-color .15s; -webkit-tap-highlight-color: transparent; }
+details.more > summary::-webkit-details-marker { display: none; }
+details.more > summary:hover { background: var(--ink-3); border-color: var(--mute); }
+details.more > summary:active { background: var(--ink-3); }
+details.more > summary:focus-visible { outline: 2px solid var(--tag); outline-offset: 2px; }
+details.more[open] > summary { margin-bottom: 12px; border-color: var(--tag); }
+.more-text { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.more-title { font-size: 15px; font-weight: 700; }
+.more-sub { font-size: 13px; font-weight: 500; color: var(--mute); }
+.more-count { flex: none; padding: 3px 10px; border-radius: 999px; background: var(--tag); color: var(--tag-ink); font-size: 12.5px; font-weight: 800; }
+details.more > summary .chev { width: 24px; height: 24px; color: var(--tag); stroke-width: 2.4; transition: transform .2s; }
+details.more[open] > summary .chev { transform: rotate(180deg); }
+@media (prefers-reduced-motion: reduce) { details.more > summary, details.more > summary .chev { transition: none; } }
 
 .note { margin: 0 0 12px; padding: 10px 12px; border-radius: var(--r2); background: var(--ink-2); border-left: 3px solid var(--mute); font-size: 14px; color: var(--paper); }
 .note[data-k="ok"] { border-left-color: var(--ok); }

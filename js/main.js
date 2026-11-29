@@ -12,7 +12,7 @@ import { Composer, loadFonts, THEMES } from './composer.js';
 import { normalizeImage, blobToBase64, bitmapOf, makeThumb, blobToDataURL, dataURLToBlob, isImageFile } from './img.js';
 import { shareFiles, copyText, copyImage, downloadBlob, canShareFiles } from './share.js';
 
-const APP_VERSION = '1.5.0';
+const APP_VERSION = '1.5.1';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const isTouch = () => matchMedia('(pointer: coarse)').matches;
@@ -440,6 +440,15 @@ function updateSetupCard() {
   $('#setupCard').hidden = !!s.setupDismissed;
 }
 
+// Görsel üstü etiketler kapalıyken bile kaç tanesinin görselde olduğu görünsün
+function updateTagsCount() {
+  const box = $('#tagsMore');
+  if (!box) return;
+  const n = [...box.querySelectorAll('input')].filter((i) => (i.type === 'checkbox' ? i.checked : i.value.trim())).length;
+  const c = $('#tagsCount');
+  c.hidden = !n;
+  c.textContent = `${n} etkin`;
+}
 function syncForm() {
   const p = state.post;
   $('#fLink').value = p.link;
@@ -469,6 +478,7 @@ function syncForm() {
   $('#fDisc').checked = !!p.discBadge;
   $('#fOldImg').checked = !!p.oldOnImg;
   $('#fStrip').checked = p.mobileStrip !== false;
+  updateTagsCount();
   $('#fExtra').value = p.extra;
   renderStoreChips();
   renderSceneChips();
@@ -1849,6 +1859,8 @@ function bindEvents() {
   bindCheck('#fDisc', 'discBadge');
   bindCheck('#fOldImg', 'oldOnImg');
   bindCheck('#fStrip', 'mobileStrip');
+  $('#tagsMore').addEventListener('input', updateTagsCount);
+  $('#tagsMore').addEventListener('change', updateTagsCount);
   $('#btnTitles').addEventListener('click', aiTitles);
   $('#modeSeg').addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (!b) return; state.post.mode = b.dataset.v; updateModeHint(); changed(); });
   $('#aspectSeg').addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (!b) return; state.post.aspect = b.dataset.v; setSeg('#aspectSeg', b.dataset.v); changed(); });
