@@ -54,6 +54,10 @@ Hepsiburada gibi mağazalar sunucudan gelen okumaları engelliyor. Okuyucu linki
 2. `chrome://extensions` → Geliştirici modu → Paketlenmemiş öğe yükle → klasörü seç.
 3. Fırsat Stüdyosu'nu yenile; link yapıştırınca ürün kendiliğinden okunur. Sayfa korumalıysa eklenti linki birkaç saniyeliğine arka plandaki bir sekmede açıp kapatır.
 
+**WhatsApp Web (eklenti 1.1.0 ve üstü).** Bilgisayarda *WhatsApp'ta paylaş*, gönderiyi eklentiye verir: eklenti WhatsApp Web sekmesini öne getirir (yoksa açar), `wa.js` görseli ve metni açık sohbete yerleştirir. Hiçbir zaman kendiliğinden göndermez. Bir kez yerleştirilen sohbetin adı hatırlanır; sonraki gönderiler o sohbet açıkken kendiliğinden yerleşir, başka sohbet açıksa düğmeyle sorar. Görsel önce yapıştırma, olmazsa sürükle-bırak, o da olmazsa ek (+) düğmesindeki dosya seçiciyle eklenir; metin yerleşmezse panoda bekler. Ayarlardan paylaşım menüsüne (WhatsApp masaüstü uygulaması) geri dönülebilir.
+
+Eklentiyi güncellemek: yeni zip'i eski klasörün üstüne çıkar, `chrome://extensions`'ta eklentinin yenile (↻) düğmesine bas.
+
 Sayfadan bilgi okuyan kod `okuyucu.js` (eklenti ve uygulama ortak kullanır; uygulama en güncelini siteden alır). APK, `android/build.sh` ile Gradle olmadan derlenir (Ubuntu: aapt, dx, zipalign, apksigner, android-sdk-platform-23); güncellemenin eski sürümün üstüne kurulabilmesi için aynı imza anahtarıyla imzalanmalı.
 
 ## Link çözücü (kısa linkler için, isteğe bağlı)

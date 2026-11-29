@@ -275,6 +275,7 @@ ol.steps .btn.small, .hint .btn.small { vertical-align: middle; margin: 2px 0; }
 .reader-card h4 { margin: 0 0 10px; font-size: 15px; }
 .reader-card .btn { margin-bottom: 10px; }
 #readerStatus[data-k="ok"] { color: var(--ok); }
+#readerStatus[data-k="warn"] { color: var(--alarm); font-weight: 600; }
 label.check { display: flex; align-items: center; gap: 10px; margin: 6px 0 12px; font-size: 15px; }
 label.check input { width: 20px; height: 20px; accent-color: var(--tag); }
 #dlgHandoff p { margin: 0 0 10px; }

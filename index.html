@@ -360,7 +360,7 @@
     </section>
 
     <section class="set" id="set-reader">
-      <h3>Kısa link okuyucu</h3>
+      <h3>Kısa link okuyucu ve WhatsApp Web</h3>
       <p class="hint">Kısa linkleri (app.hb.biz, amzn.eu, sl.n11.com) senin cihazında, gerçek bir tarayıcı gibi açar; ürün adını, fiyatı ve fotoğrafı okur. Hepsiburada gibi sunucudan gelen okumaları engelleyen mağazalarda da çalışır.</p>
       <p class="hint" id="readerStatus" role="status"></p>
       <div class="reader-grid">
@@ -380,8 +380,16 @@
             <li>Zip'i bir klasöre çıkar.</li>
             <li>Adres çubuğuna <b>chrome://extensions</b> yaz → sağ üstten Geliştirici modu'nu aç → Paketlenmemiş öğe yükle → klasörü seç.</li>
             <li>Fırsat Stüdyosu'nu yenile. Link yapıştırınca ürün kendiliğinden okunur.</li>
+            <li><b>WhatsApp'ta paylaş</b>'a basınca WhatsApp Web öne gelir; görsel ve metin açık sohbete yerleşir, sen kontrol edip gönderirsin. Bir kez yerleştirdiğin sohbet hatırlanır, sonraki sefer o sohbet açıkken kendiliğinden yerleşir.</li>
           </ol>
+          <p class="hint">Güncellemek için: yeni zip'i eski klasörün üstüne çıkar, chrome://extensions'ta eklentinin yenile (↻) düğmesine bas.</p>
         </div>
+      </div>
+      <div class="field"><label for="sWaTarget">Bilgisayarda WhatsApp'ta paylaş</label>
+        <select id="sWaTarget">
+          <option value="">WhatsApp Web'e yerleştir (eklentiyle)</option>
+          <option value="menu">Paylaşım menüsü (WhatsApp masaüstü uygulaması)</option>
+        </select>
       </div>
       <div class="field">
         <label for="sResolverTry">Denenecek link <span class="hint-inline">Dene'ye basınca adım adım gösterir</span></label>

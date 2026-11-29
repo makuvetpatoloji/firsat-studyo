@@ -4,11 +4,22 @@ const URUN = /hepsiburada\.com\/[^?#]*-pm?-[a-z0-9]{6,}|amazon\.[a-z.]+\/(?:[^?#
 const bekle = (ms) => new Promise((r) => setTimeout(r, ms));
 const iyi = (b) => !!(b && b.urun && b.title && !b.blocked);
 
+const WA = 'https://web.whatsapp.com/';
+const waSayfasi = (sender) => /^https:\/\/web\.whatsapp\.com\//.test(sender.url || (sender.tab && sender.tab.url) || '');
+
 chrome.runtime.onMessage.addListener((msg, sender, send) => {
   if (!sender.tab || !msg || typeof msg !== 'object' || msg.hedef) return;
   (async () => {
     try {
-      if (msg.type === 'oku') send({ sonuc: await linkOku(String(msg.url || '')) });
+      // WhatsApp Web sekmesi yalnızca kendi bekleyen gönderisini alıp kapatabilir
+      if (waSayfasi(sender)) {
+        if (msg.type === 'wa-al') send({ sonuc: await waOku() });
+        else if (msg.type === 'wa-bitti') { await waTemizle(msg.id); send({ sonuc: true }); }
+        else send({ hata: 'Bilinmeyen istek' });
+        return;
+      }
+      if (msg.type === 'wa-gonder') send({ sonuc: await waGonder(msg.veri || {}) });
+      else if (msg.type === 'oku') send({ sonuc: await linkOku(String(msg.url || '')) });
       else if (msg.type === 'gorsel') send({ sonuc: await gorselGetir(String(msg.url || '')) });
       else if (msg.type === 'surum') send({ sonuc: { surum: SURUM } });
       else send({ hata: 'Bilinmeyen istek' });
@@ -116,4 +127,55 @@ async function gorselGetir(url) {
   let s = '';
   for (let i = 0; i < buf.length; i += 0x8000) s += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
   return { mime: tur, b64: btoa(s) };
+}
+
+// ---------- WhatsApp Web: hazır gönderiyi açık WhatsApp sekmesine taşır (wa.js yerleştirir)
+let waYuk = null;
+async function waOku() {
+  if (waYuk) return waYuk;
+  try { const r = await chrome.storage.session.get('waYuk'); waYuk = r.waYuk || null; } catch (e) { /* oturum deposu yok */ }
+  return waYuk;
+}
+async function waTemizle(id) {
+  const y = await waOku();
+  if (!y || (id && y.id !== id)) return;
+  waYuk = null;
+  try { await chrome.storage.session.remove('waYuk'); } catch (e) { /* yok */ }
+}
+async function waIlet(tabId, y) {
+  try { const c = await chrome.tabs.sendMessage(tabId, { hedef: 'wa', tip: 'yuk', yuk: y }); return !!(c && c.ok); } catch (e) { return false; }
+}
+async function waGonder(v) {
+  const y = {
+    id: String(v.id || Date.now()),
+    text: String(v.text || ''),
+    b64: String(v.b64 || ''),
+    mime: /^image\/[a-z0-9.+-]+$/i.test(v.mime || '') ? v.mime : 'image/jpeg',
+    ad: String(v.ad || 'firsat.jpg').replace(/[\\/:*?"<>|]+/g, '-').slice(0, 120),
+    at: Date.now(),
+  };
+  if (!y.b64) throw new Error('Görsel gelmedi');
+  waYuk = y;
+  try { await chrome.storage.session.set({ waYuk: y }); } catch (e) { /* bellekte kalır */ }
+  const [tab] = await chrome.tabs.query({ url: WA + '*' });
+  if (tab) {
+    await chrome.tabs.update(tab.id, { active: true });
+    try { await chrome.windows.update(tab.windowId, { focused: true }); } catch (e) { /* odak verilemedi */ }
+    if (!(await waIlet(tab.id, y))) {
+      // Sekme eklenti kurulmadan önce açılmışsa yerleştiriciyi şimdi yükle; o da gönderiyi kendisi ister
+      try { await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['wa.js'] }); } catch (e) { /* yüklenemedi */ }
+      await bekle(400);
+      await waIlet(tab.id, y);
+    }
+    return { sekme: 'acik' };
+  }
+  let pencere = null;
+  try { pencere = await chrome.windows.getLastFocused({ windowTypes: ['normal'] }); } catch (e) { pencere = null; }
+  if (pencere && pencere.type === 'normal') {
+    await chrome.tabs.create({ windowId: pencere.id, url: WA, active: true });
+    try { await chrome.windows.update(pencere.id, { focused: true }); } catch (e) { /* odak verilemedi */ }
+  } else {
+    await chrome.windows.create({ url: WA, focused: true, type: 'normal' });
+  }
+  return { sekme: 'yeni' };
 }

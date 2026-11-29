@@ -12,7 +12,7 @@ import { Composer, loadFonts, THEMES } from './composer.js';
 import { normalizeImage, blobToBase64, bitmapOf, makeThumb, blobToDataURL, dataURLToBlob, isImageFile } from './img.js';
 import { shareFiles, copyText, copyImage, downloadBlob, canShareFiles } from './share.js';
 
-const APP_VERSION = '1.4.1';
+const APP_VERSION = '1.5.0';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const isTouch = () => matchMedia('(pointer: coarse)').matches;
@@ -77,7 +77,7 @@ function defaultSettings() {
     igLinkLine: '🔗 Ürün Linki Profilimde ve Hikayemde', igKeepLink: false, igBold: false,
     igHashtags: '#teknoyaşam #fırsat #indirim #teknoloji #oyunbilgisayarı',
     amazonTag: '', bannerColor: '#0E1A29', exportType: 'image/jpeg', rotateTheme: false, lastTheme: 'steps',
-    resolverUrl: '', resolverDraftKey: '', handoffChoice: '', logoPack: 0,
+    resolverUrl: '', resolverDraftKey: '', handoffChoice: '', logoPack: 0, waTarget: '',
     person: [], personGender: 'male', style: null, setupDismissed: false, backupKey: false, recent: [], stores,
   };
 }
@@ -1058,7 +1058,26 @@ function pasteHint() {
   if (isTouch()) return 'açıklama kutusuna basılı tutup Yapıştır de';
   return `açıklama kutusuna ${/Mac/i.test(navigator.platform) ? 'Cmd+V' : 'Ctrl+V'} ile yapıştır`;
 }
+// Bilgisayarda eklenti varsa WhatsApp Web'e gönderir (ayarlardan paylaşım menüsü de seçilebilir)
+const waViaWeb = () => shareDropsText() && !isTouch() && N.hasExtension() && state.settings.waTarget !== 'menu';
 async function shareToWA(file, text, blob = file) {
+  if (waViaWeb()) {
+    if (!N.extAtLeast('1.1.0')) {
+      toast("WhatsApp Web'e tek tıkla göndermek için eklentinin yeni sürümü gerekli.", { kind: 'err', timeout: 12000, action: { label: 'Nasıl güncellenir', fn: () => openSettings('reader') } });
+      return false;
+    }
+    await copyText(text); // eklenti metni yerleştiremezse panoda dursun
+    try {
+      const r = await N.extWhatsApp({ blob, text, name: file.name });
+      toast(r?.sekme === 'yeni'
+        ? "WhatsApp Web açılıyor. Kanalı ya da sohbeti aç; görsel ve metin yerleşir, kontrol edip Gönder'e bas."
+        : "WhatsApp Web'e geçildi. Görsel ve metin açık sohbete yerleşir; kontrol edip Gönder'e bas.", { timeout: 9000 });
+      return true;
+    } catch (e) {
+      toast(`WhatsApp Web'e gönderilemedi: ${e.message}. Metin panoda; Görseli kopyala ile devam edebilirsin.`, { kind: 'err', timeout: 12000 });
+      return false;
+    }
+  }
   const pc = shareDropsText();
   if (pc) {
     const copied = await copyText(text);
@@ -1330,10 +1349,13 @@ function openSettings(section) {
   $('#sResolver').value = s.resolverUrl;
   $('#sHandoff').value = s.handoffChoice || '';
   const android = /Android/i.test(navigator.userAgent);
+  $('#sWaTarget').value = s.waTarget || '';
   $('#readerStatus').textContent = N.hasExtension()
-    ? `Bu tarayıcıda okuyucu eklentisi kurulu (sürüm ${N.extVersion()}). Link yapıştırınca ürün kendiliğinden okunur.`
+    ? (N.extAtLeast(N.EXT_LATEST)
+      ? `Bu tarayıcıda eklenti kurulu (sürüm ${N.extVersion()}). Link yapıştırınca ürün kendiliğinden okunur; WhatsApp'ta paylaş, WhatsApp Web'e yerleştirir.`
+      : `Eklentinin yeni sürümü var (${N.EXT_LATEST}, sende ${N.extVersion()}): zip'i indir, eski klasörün üstüne çıkar, chrome://extensions'ta eklentinin yenile (↻) düğmesine bas.`)
     : android ? 'Telefonda: Fırsat Okuyucu uygulamasını kur, mağaza uygulamasında Paylaş → Fırsat Okuyucu de.' : 'Bu tarayıcıda okuyucu eklentisi yok.';
-  $('#readerStatus').dataset.k = N.hasExtension() ? 'ok' : '';
+  $('#readerStatus').dataset.k = N.hasExtension() ? (N.extAtLeast(N.EXT_LATEST) ? 'ok' : 'warn') : '';
   if (!$('#sResolverTry').value && state.post.link) $('#sResolverTry').value = state.post.link;
   if (!$('#resolverStatus').textContent) setResolverStatus(s.resolverUrl ? 'Kayıtlı. Çalıştığını görmek için Dene\'ye bas.' : '');
   renderStoreSettings();
@@ -1915,6 +1937,7 @@ function bindEvents() {
   $('#sTxtModel').addEventListener('change', (e) => { state.settings.textModel = e.target.value; saveSettings(); });
   $('#btnSpeed').addEventListener('click', speedTest);
   $('#sHandoff').addEventListener('change', (e) => { state.settings.handoffChoice = e.target.value; saveSettings(); });
+  $('#sWaTarget').addEventListener('change', (e) => { state.settings.waTarget = e.target.value; saveSettings(); });
   $('#sSize').addEventListener('change', (e) => { state.settings.imageSize = e.target.value; saveSettings(); });
   $('#sResolver').addEventListener('change', (e) => setResolver(e.target.value));
   $('#btnReaderTest').addEventListener('click', () => {
