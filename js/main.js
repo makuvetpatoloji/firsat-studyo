@@ -12,7 +12,7 @@ import { Composer, loadFonts, THEMES } from './composer.js';
 import { normalizeImage, blobToBase64, bitmapOf, makeThumb, blobToDataURL, dataURLToBlob, isImageFile } from './img.js';
 import { shareFiles, copyText, copyImage, downloadBlob, canShareFiles } from './share.js';
 
-const APP_VERSION = '1.3.3';
+const APP_VERSION = '1.3.4';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const isTouch = () => matchMedia('(pointer: coarse)').matches;
@@ -1484,6 +1484,22 @@ async function exportBackup() {
 async function importBackup(file) {
   try {
     const j = JSON.parse(await file.text());
+    // Logo paketi: yalnızca mağaza logolarını ekler, diğer ayarlara dokunmaz
+    if (j?.app === 'firsat-studyo' && j.tur === 'logolar' && j.logolar) {
+      let n = 0;
+      for (const [id, l] of Object.entries(j.logolar)) {
+        const st = state.settings.stores[id];
+        if (!st || !l) continue;
+        const kare = dataURLToBlob(l.kare), yatay = dataURLToBlob(l.yatay);
+        if (kare) { st.logoSquare = kare; n++; }
+        if (yatay) { st.logoWide = yatay; n++; }
+      }
+      saveSettings.flush();
+      await renderNow();
+      if ($('#dlgSettings').open) openSettings('stores');
+      toast(n ? `${n} mağaza logosu eklendi. Bundan sonra görsellerde kendiliğinden kullanılır.` : 'Pakette logo yok.', { timeout: 7000 });
+      return;
+    }
     if (j?.app !== 'firsat-studyo' || !j.settings) throw new Error('Bu dosya bir Fırsat Stüdyosu yedeği değil.');
     const s = j.settings;
     for (const id of Object.keys(s.stores || {})) {
