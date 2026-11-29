@@ -12,7 +12,7 @@ import { Composer, loadFonts, THEMES } from './composer.js';
 import { normalizeImage, blobToBase64, bitmapOf, makeThumb, blobToDataURL, dataURLToBlob, isImageFile } from './img.js';
 import { shareFiles, copyText, copyImage, downloadBlob, canShareFiles } from './share.js';
 
-const APP_VERSION = '1.3.4';
+const APP_VERSION = '1.4.0';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const isTouch = () => matchMedia('(pointer: coarse)').matches;
@@ -77,7 +77,7 @@ function defaultSettings() {
     igLinkLine: '🔗 Ürün Linki Profilimde ve Hikayemde', igKeepLink: false, igBold: false,
     igHashtags: '#teknoyaşam #fırsat #indirim #teknoloji #oyunbilgisayarı',
     amazonTag: '', bannerColor: '#0E1A29', exportType: 'image/jpeg', rotateTheme: false, lastTheme: 'steps',
-    resolverUrl: '', resolverDraftKey: '', handoffChoice: '',
+    resolverUrl: '', resolverDraftKey: '', handoffChoice: '', logoPack: 0,
     person: [], personGender: 'male', style: null, setupDismissed: false, backupKey: false, recent: [], stores,
   };
 }
@@ -1481,6 +1481,29 @@ async function exportBackup() {
   downloadBlob(new Blob([JSON.stringify(out)], { type: 'application/json' }), `${slugify(s.channel || 'firsat', 16)}-studyo-yedek-${new Date().toISOString().slice(0, 10)}.json`);
   toast('Yedek dosyası indirildi.');
 }
+// Uygulamayla gelen mağaza logoları: boş yerlere bir kez konur; kullanıcı silerse geri gelmez
+const LOGO_PACK = 1;
+const BUNDLED_LOGOS = {
+  amazon: ['kare', 'yatay'], hepsiburada: ['kare', 'yatay'], n11: ['kare', 'yatay'],
+  incehesap: ['kare'], gaminggen: ['kare'], pckolik: ['kare', 'yatay'],
+};
+async function applyBundledLogos({ force = false } = {}) {
+  const s = state.settings;
+  if (!force && s.logoPack >= LOGO_PACK) return 0;
+  let n = 0;
+  await Promise.all(Object.entries(BUNDLED_LOGOS).flatMap(([id, kinds]) => kinds.map(async (k) => {
+    const st = s.stores[id];
+    const key = k === 'kare' ? 'logoSquare' : 'logoWide';
+    if (!st || st[key]) return;
+    try {
+      const r = await fetch(`./logolar/${id}-${k}.png`);
+      if (r.ok) { st[key] = await r.blob(); n++; }
+    } catch { /* çevrimdışı: sonra yeniden denenir */ }
+  })));
+  s.logoPack = LOGO_PACK;
+  saveSettings.flush();
+  return n;
+}
 async function importBackup(file) {
   try {
     const j = JSON.parse(await file.text());
@@ -1969,6 +1992,12 @@ function bindEvents() {
   });
   $('#btnExport').addEventListener('click', exportBackup);
   $('#btnImport').addEventListener('click', () => $('#fileImport').click());
+  $('#btnLogoDefaults').addEventListener('click', async () => {
+    const n = await applyBundledLogos({ force: true });
+    renderStoreSettings();
+    await renderNow();
+    toast(n ? `${n} logo eklendi.` : 'Eksik logo yok.');
+  });
   $('#fileImport').addEventListener('change', (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) importBackup(f); });
   $('#btnUpdate').addEventListener('click', async () => {
     try { await state.swReg?.update(); toast(state.swReg?.waiting || state.swReg?.installing ? 'Güncelleme indiriliyor…' : 'En güncel sürümü kullanıyorsun.'); } catch { toast('Güncelleme kontrol edilemedi.'); }
@@ -2043,6 +2072,7 @@ function bindEvents() {
 // ---------- Başlat
 async function init() {
   try { state.settings = mergeSettings(await kvGet('settings')); } catch { state.settings = defaultSettings(); }
+  await applyBundledLogos();
   let draft = null;
   try { draft = await kvGet('draft'); } catch { /* yok */ }
   state.post = draft ? normalizePost(draft) : newPost();
