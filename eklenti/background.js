@@ -5,6 +5,7 @@ const bekle = (ms) => new Promise((r) => setTimeout(r, ms));
 const iyi = (b) => !!(b && b.urun && b.title && !b.blocked);
 
 const WA = 'https://web.whatsapp.com/';
+const geminiSayfasi = (sender) => /^https:\/\/gemini\.google\.com\//.test(sender.url || (sender.tab && sender.tab.url) || '');
 const waSayfasi = (sender) => /^https:\/\/web\.whatsapp\.com\//.test(sender.url || (sender.tab && sender.tab.url) || '');
 
 chrome.runtime.onMessage.addListener((msg, sender, send) => {
@@ -12,6 +13,18 @@ chrome.runtime.onMessage.addListener((msg, sender, send) => {
   (async () => {
     try {
       // WhatsApp Web sekmesi yalnızca kendi bekleyen gönderisini alıp kapatabilir
+      // Gemini sekmesi: yalnızca kendi işini alır, durumunu ve görseli bildirir
+      if (geminiSayfasi(sender)) {
+        const tabId = sender.tab.id;
+        if (msg.type === 'gemini-is-al') { const k = await gIsOku(tabId); send({ sonuc: k ? k.is : null }); }
+        else if (msg.type === 'gemini-durum') { await gDurum(tabId, msg); send({ sonuc: true }); }
+        else if (msg.type === 'gemini-goster') { await gGoster(tabId); send({ sonuc: true }); }
+        else if (msg.type === 'gemini-durdur') { await gBitir(tabId, { hata: 'iptal', metin: 'Gemini sekmesinden durduruldu.' }); send({ sonuc: true }); }
+        else if (msg.type === 'gemini-gorsel') send({ sonuc: await gGorselUrl(tabId, msg.urls || []) });
+        else if (msg.type === 'gemini-gorsel-veri') { await gTeslim(tabId, { b64: String(msg.b64 || ''), mime: msg.mime }); send({ sonuc: true }); }
+        else send({ hata: 'Bilinmeyen istek' });
+        return;
+      }
       if (waSayfasi(sender)) {
         if (msg.type === 'wa-al') send({ sonuc: await waOku() });
         else if (msg.type === 'wa-bitti') { await waTemizle(msg.id); send({ sonuc: true }); }
@@ -19,6 +32,10 @@ chrome.runtime.onMessage.addListener((msg, sender, send) => {
         return;
       }
       if (msg.type === 'wa-gonder') send({ sonuc: await waGonder(msg.veri || {}) });
+      else if (msg.type === 'gemini-olustur') send({ sonuc: await geminiBaslat(msg.veri || {}, sender) });
+      else if (msg.type === 'gemini-iptal') { const b = await gIsBulId(String((msg.veri || {}).id || '')); if (b) await gBitir(b.tabId, { hata: 'iptal', metin: 'İptal edildi.', sessiz: true }); send({ sonuc: true }); }
+      else if (msg.type === 'gemini-sonuc-al') { const id = String((msg.veri || {}).id || ''); const r = await chrome.storage.session.get('gs_' + id); send({ sonuc: r['gs_' + id] || null }); }
+      else if (msg.type === 'gemini-alindi') { await chrome.storage.session.remove('gs_' + String((msg.veri || {}).id || '')); send({ sonuc: true }); }
       else if (msg.type === 'oku') send({ sonuc: await linkOku(String(msg.url || '')) });
       else if (msg.type === 'gorsel') send({ sonuc: await gorselGetir(String(msg.url || '')) });
       else if (msg.type === 'surum') send({ sonuc: { surum: SURUM } });
@@ -179,3 +196,121 @@ async function waGonder(v) {
   }
   return { sekme: 'yeni' };
 }
+
+// ---------- Gemini web: kullanıcının kendi Gemini aboneliğiyle, ayrı bir sekmede görsel üretimi
+// İş sekmeye bağlı saklanır (gj_<sekme>): arka plan çalışanı uyusa da Gemini sekmesindeki betik işi sürdürür.
+const GEMINI_URL = 'https://gemini.google.com/app';
+const gAnahtar = (tabId) => 'gj_' + tabId;
+async function gIsOku(tabId) { const k = gAnahtar(tabId); return (await chrome.storage.session.get(k))[k] || null; }
+async function gIsYaz(tabId, kayit) { await chrome.storage.session.set({ [gAnahtar(tabId)]: kayit }); }
+async function gIsBulId(id) {
+  const hepsi = await chrome.storage.session.get(null);
+  for (const [k, v] of Object.entries(hepsi)) if (k.startsWith('gj_') && v && v.is && v.is.id === id) return { tabId: Number(k.slice(3)), kayit: v };
+  return null;
+}
+async function uygulamayaIlet(kayit, olay) {
+  try { await chrome.tabs.sendMessage(kayit.appTabId, { hedef: 'sayfa', ...olay, id: kayit.is.id }); return true; } catch (e) { return false; }
+}
+async function geminiBaslat(v, sender) {
+  const is = {
+    id: String(v.id || Date.now()),
+    prompt: String(v.prompt || ''),
+    arac: v.arac !== false,
+    gorseller: (Array.isArray(v.gorseller) ? v.gorseller : []).slice(0, 8).map((g, i) => ({
+      b64: String((g && g.b64) || ''),
+      mime: /^image\/[a-z0-9.+-]+$/i.test((g && g.mime) || '') ? g.mime : 'image/jpeg',
+      ad: String((g && g.ad) || `referans-${i + 1}.jpg`).replace(/[\\/:*?"<>|]+/g, '-').slice(0, 80),
+    })).filter((g) => g.b64),
+  };
+  if (!is.prompt) throw new Error('İstem boş');
+  // Uygulamanın penceresi normal bir Chrome penceresiyse yanına, değilse (kurulu uygulama penceresi) son normal pencereye
+  let windowId, index;
+  try { const w = await chrome.windows.get(sender.tab.windowId); if (w.type === 'normal') { windowId = w.id; index = sender.tab.index + 1; } } catch (e) { /* yok */ }
+  if (windowId === undefined) { try { const w = await chrome.windows.getLastFocused({ windowTypes: ['normal'] }); if (w && w.type === 'normal') windowId = w.id; } catch (e) { /* yok */ } }
+  let tab;
+  if (windowId !== undefined) tab = await chrome.tabs.create({ windowId, index, url: GEMINI_URL, active: false });
+  else tab = (await chrome.windows.create({ url: GEMINI_URL, focused: false, state: 'minimized' })).tabs[0];
+  await gIsYaz(tab.id, { is, appTabId: sender.tab.id, gosterildi: false, at: Date.now() });
+  return { kabul: true };
+}
+async function gGoster(tabId) {
+  const k = await gIsOku(tabId);
+  if (!k) return;
+  k.gosterildi = true;
+  await gIsYaz(tabId, k);
+  try {
+    const t = await chrome.tabs.update(tabId, { active: true });
+    await chrome.windows.update(t.windowId, { focused: true, state: 'normal' });
+  } catch (e) { /* sekme kapanmış */ }
+}
+async function gDurum(tabId, m) {
+  const k = await gIsOku(tabId);
+  if (!k || m.id !== k.is.id) return;
+  if (m.tip === 'hata') {
+    // Takıldığı yerde kullanıcı görsün ve isterse elle tamamlasın; görsel çıkınca yine uygulamaya gider
+    await uygulamayaIlet(k, { tip: 'gemini-hata', kod: String(m.kod || 'hata'), metin: String(m.metin || ''), teshis: m.teshis || null });
+    await gGoster(tabId);
+  } else {
+    await uygulamayaIlet(k, { tip: 'gemini-ilerleme', kod: String(m.kod || ''), metin: String(m.metin || '') });
+  }
+}
+async function gBitir(tabId, { hata, metin, sessiz } = {}) {
+  const k = await gIsOku(tabId);
+  await chrome.storage.session.remove(gAnahtar(tabId));
+  try { await chrome.tabs.sendMessage(tabId, { hedef: 'gemini', tip: 'iptal' }); } catch (e) { /* yok */ }
+  if (k && hata && !sessiz) await uygulamayaIlet(k, { tip: 'gemini-hata', kod: hata, metin: metin || '' });
+  try { await chrome.tabs.remove(tabId); } catch (e) { /* zaten kapalı */ }
+  if (k) { try { const t = await chrome.tabs.update(k.appTabId, { active: true }); await chrome.windows.update(t.windowId, { focused: true }); } catch (e) { /* yok */ } }
+}
+async function gGorselIndir(urls) {
+  for (const u of urls) {
+    if (!/^https:\/\/[a-z0-9.-]*(googleusercontent|google|gstatic)\.com\//i.test(String(u))) continue;
+    for (const credentials of ['include', 'omit']) {
+      try {
+        const r = await fetch(u, { credentials });
+        if (!r.ok) continue;
+        const b = await r.blob();
+        if (/^image\//.test(b.type) && b.size > 4000) return b;
+      } catch (e) { /* sonraki */ }
+    }
+  }
+  return null;
+}
+async function blobB64(b) {
+  const u = new Uint8Array(await b.arrayBuffer());
+  let s = '';
+  for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+async function gGorselUrl(tabId, urls) {
+  const b = await gGorselIndir(urls);
+  if (!b) return false;
+  await gTeslim(tabId, { b64: await blobB64(b), mime: b.type });
+  return true;
+}
+async function gTeslim(tabId, { b64, mime }) {
+  const k = await gIsOku(tabId);
+  if (!k || !b64) return;
+  const sonuc = { b64, mime: /^image\//.test(mime || '') ? mime : 'image/png', at: Date.now() };
+  // Uygulama sayfası bu arada yenilendiyse sonradan alabilsin
+  try { await chrome.storage.session.set({ ['gs_' + k.is.id]: sonuc }); } catch (e) { /* çok büyükse yalnızca iletilir */ }
+  await uygulamayaIlet(k, { tip: 'gemini-sonuc', ...sonuc });
+  await gBitir(tabId, {});
+}
+// Gemini sekmesi Google girişine yönlenirse kullanıcıya göster
+chrome.tabs.onUpdated.addListener(async (tabId, info) => {
+  if (!info.url || !/^https:\/\/accounts\.google\.com\//.test(info.url)) return;
+  const k = await gIsOku(tabId);
+  if (!k || k.girisBildirildi) return;
+  k.girisBildirildi = true;
+  await gIsYaz(tabId, k);
+  await uygulamayaIlet(k, { tip: 'gemini-hata', kod: 'giris', metin: 'Bu Chrome\'da Gemini\'ye giriş yapılmamış. Açılan sekmede Google hesabınla giriş yap, sonra yeniden dene.' });
+  await gGoster(tabId);
+});
+// Kullanıcı Gemini sekmesini kapatırsa işi bırak
+chrome.tabs.onRemoved.addListener(async (tabId) => {
+  const k = await gIsOku(tabId);
+  if (!k) return;
+  await chrome.storage.session.remove(gAnahtar(tabId));
+  await uygulamayaIlet(k, { tip: 'gemini-hata', kod: 'kapandi', metin: 'Gemini sekmesi kapatıldı.' });
+});

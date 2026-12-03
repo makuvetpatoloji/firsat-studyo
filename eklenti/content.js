@@ -2,6 +2,12 @@
 (() => {
   const SURUM = chrome.runtime.getManifest().version;
   document.documentElement.dataset.firsatOkuyucu = SURUM;
+  // Eklentiden gelen olaylar (Gemini işinin ilerlemesi, sonucu) sayfaya iletilir
+  chrome.runtime.onMessage.addListener((m) => {
+    if (!m || m.hedef !== 'sayfa' || typeof m.tip !== 'string') return;
+    const { hedef, tip, ...rest } = m;
+    window.postMessage({ kaynak: 'firsat-eklenti', olay: tip, ...rest }, location.origin);
+  });
   window.addEventListener('message', (ev) => {
     const d = ev.data;
     if (ev.source !== window || !d || d.kaynak !== 'firsat-studyo' || !d.id) return;

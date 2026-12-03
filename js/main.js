@@ -12,7 +12,7 @@ import { Composer, loadFonts, THEMES } from './composer.js';
 import { normalizeImage, blobToBase64, bitmapOf, makeThumb, blobToDataURL, dataURLToBlob, isImageFile } from './img.js';
 import { shareFiles, copyText, copyImage, downloadBlob, canShareFiles } from './share.js';
 
-const APP_VERSION = '1.6.0';
+const APP_VERSION = '1.7.0';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const isTouch = () => matchMedia('(pointer: coarse)').matches;
@@ -77,7 +77,7 @@ function defaultSettings() {
     igLinkLine: '🔗 Ürün Linki Profilimde ve Hikayemde', igKeepLink: false, igBold: false,
     igHashtags: '#teknoyaşam #fırsat #indirim #teknoloji #oyunbilgisayarı',
     amazonTag: '', bannerColor: '#0E1A29', exportType: 'image/jpeg', rotateTheme: false, lastTheme: 'steps',
-    resolverUrl: '', resolverDraftKey: '', handoffChoice: '', logoPack: 0, waTarget: '', bgFit: 'fit', textSize: 'm',
+    resolverUrl: '', resolverDraftKey: '', handoffChoice: '', logoPack: 0, waTarget: '', bgFit: 'fit', textSize: 'm', webGemini: 'on',
     person: [], personGender: 'male', style: null, setupDismissed: false, backupKey: false, recent: [], stores,
   };
 }
@@ -115,7 +115,7 @@ function newPost() {
     scene: 'auto', recipe: null, recipeKind: '', recipeTouched: false,
     mode: 'hybrid', aspect: '1:1', theme: s.rotateTheme ? nextTheme(s.lastTheme) : 'steps',
     useMe: true, search: true, extra: '',
-    prod: [], bg: null, bgPrev: [], bgSig: '', bgSource: null, awaiting: 0,
+    prod: [], bg: null, bgPrev: [], bgSig: '', bgSource: null, awaiting: 0, webJob: null,
     pill: '', stock: '', callout: '', badges: true, discBadge: false, oldOnImg: false, mobileStrip: true,
     capWA: null, capIG: null, grounding: null,
   };
@@ -380,11 +380,16 @@ function updateEngine() {
   setSeg('#engineSeg', s.engine);
   setSeg('#sEngineSeg', s.engine);
   const app = s.engine === 'app';
-  $('#btnGenText').textContent = app ? "Gemini'de oluştur" : 'Görsel oluştur';
-  $('#btnRefs').hidden = !(app && !isTouch());
+  const web = webGemini();
+  $('#btnGenText').textContent = app && !web ? "Gemini'de oluştur" : 'Görsel oluştur';
+  $('#btnRefs').hidden = !(app && !isTouch() && !web);
+  $('#sWebGemini').value = s.webGemini || 'on';
+  $('#webGeminiField').hidden = isTouch();
   $('#btnCopyImg').hidden = isTouch();
   $('#engineHint').textContent = app
-    ? (isTouch()
+    ? (web
+      ? "Görsel, bu Chrome'da açık Gemini hesabınla ayrı bir sekmede arka planda oluşturulur (Plus aboneliğin, ek ücret yok). Bitince kendiliğinden buraya gelir; sekme kapanır."
+      : isTouch()
       ? "İstem ve referans görseller Gemini uygulamana gider (Plus aboneliğin, ek ücret yok). Çıkan görselde Paylaş → Fırsat Stüdyosu'nu seç; yazılar ve fiyat otomatik basılır."
       : "İstem panoya kopyalanır ve Gemini açılır. Çıkan görsele sağ tıklayıp 'Resmi kopyala' de, sonra burada Ctrl+V'ye bas ya da görseli önizlemeye sürükle.")
     : (s.apiKey ? 'Görsel Gemini API ile otomatik üretilir (görsel başına ücretlendirilir).' : "API anahtarı yok: Ayarlar'dan ekle ya da Gemini uygulamasını seç.");
@@ -400,7 +405,7 @@ function updateBgTools() {
   $('#bgTools').hidden = !p.bg && !p.bgPrev.length;
   $('#btnUndoBg').hidden = !p.bgPrev.length;
   $('#btnClearBg').hidden = !p.bg;
-  $('#refineRow').hidden = !(p.bg && p.bgSource === 'ai' && state.settings.apiKey);
+  $('#refineRow').hidden = !(p.bg && p.bgSource === 'ai' && (state.settings.apiKey || webGemini()));
 }
 function updateWaitNote() {
   const p = state.post;
@@ -417,7 +422,7 @@ function primaryState() {
   if (p.bg) return { label: "WhatsApp'ta paylaş", act: 'share' };
   if (s.engine === 'api') return { label: 'Tek tıkla hazırla', act: 'prepare' };
   if (p.awaiting && Date.now() - p.awaiting < AWAIT_MS) return { label: 'Görseli ekle', act: 'addbg' };
-  return { label: "Gemini'de oluştur", act: 'gemini' };
+  return { label: webGemini() ? 'Görsel oluştur' : "Gemini'de oluştur", act: 'gemini' };
 }
 function updateCTA() {
   const ps = primaryState();
@@ -732,6 +737,85 @@ function handoff({ photos = true } = {}) {
   const prompt = buildImagePrompt({ post: p, store, settings: s, recipe: r, scene: r.scene, hasMe, prodCount: prod.length, useSearch: (p.search || !photos) && !prod.length, hasLogo, hasStyle: false, target: 'app' });
   return { files, prompt, hasMe };
 }
+// Bilgisayarda eklenti varsa görsel, kullanıcının kendi Gemini hesabıyla ayrı bir sekmede arka planda üretilir
+const webGemini = () => !isTouch() && N.extCanGemini() && state.settings.webGemini !== 'off' && state.settings.engine === 'app';
+async function generateWeb({ refine = '' } = {}) {
+  const p = state.post, s = state.settings;
+  if (state.webJob) { toast('Gemini zaten bir görsel çiziyor.'); return false; }
+  let files, prompt;
+  if (refine) {
+    if (!p.bg) { toast('Düzeltilecek görsel yok.'); return false; }
+    const r = ensureRecipe();
+    const hasMe = r.scene === 'pose' && p.useMe && s.person.length > 0;
+    files = [new File([p.bg], 'duzenlenecek.jpg', { type: p.bg.type || 'image/jpeg' })];
+    if (hasMe) s.person.slice(0, 2).forEach((b, i) => files.push(new File([b], `ben-${i + 1}.jpg`, { type: b.type || 'image/jpeg' })));
+    prompt = ['The FIRST attached image is the image to edit.', hasMe ? 'The other attached photos show the same man; keep his identity.' : '', buildRefinePrompt({ instruction: refine, mode: p.mode, hasMe })].filter(Boolean).join('\n');
+  } else {
+    ({ files, prompt } = handoff({ photos: true }));
+  }
+  // Referansları küçült: Gemini'ye daha hızlı yüklenir
+  const small = await Promise.all(files.map(async (f) => {
+    try {
+      const alpha = /png/.test(f.type);
+      const b = await normalizeImage(f, { max: 1536, keepAlpha: alpha });
+      return new File([b], f.name.replace(/\.\w+$/, /png/.test(b.type) ? '.png' : '.jpg'), { type: b.type || 'image/jpeg' });
+    } catch { return f; }
+  }));
+  const id = `gw-${Date.now().toString(36)}`;
+  state.webJob = { id, refine: !!refine };
+  p.webJob = id;
+  saveDraft();
+  busy(1);
+  showGen(refine ? 'Gemini düzeltmeyi uyguluyor… (arka planda, Gemini hesabınla)' : 'Gemini görseli çiziyor… (arka planda, Gemini hesabınla; genelde 20–60 sn)', true);
+  try {
+    await N.extGeminiStart({ id, prompt, files: small });
+    if (!refine) consumeRecipe();
+    return true;
+  } catch (e) {
+    endWebJob();
+    toast(`Gemini başlatılamadı: ${e.message}`, { kind: 'err', timeout: 12000, action: { label: "Gemini'yi elle aç", fn: () => shareToGemini() } });
+    return false;
+  }
+}
+function endWebJob({ keepLate = false } = {}) {
+  const job = state.webJob;
+  if (!job) return;
+  state.webJob = null;
+  state.webLate = keepLate ? job.id : null;
+  if (!keepLate && state.post.webJob) { state.post.webJob = null; saveDraft(); }
+  hideGen();
+  busy(-1);
+}
+async function receiveWebImage(id, blob) {
+  if (!blob || ![state.webJob?.id, state.webLate, state.post.webJob].includes(id)) return;
+  const refine = !!state.webJob?.refine;
+  endWebJob();
+  state.webLate = null;
+  state.post.webJob = null;
+  await setBg(blob, 'ai');
+  N.extGeminiAck(id);
+  toast(refine ? 'Düzeltme uygulandı.' : 'Görsel hazır.');
+}
+function onWebEvent(d) {
+  const job = state.webJob;
+  if (d.olay === 'gemini-sonuc') { receiveWebImage(d.id, N.b64Blob(d.b64, d.mime)); return; }
+  if (!job || d.id !== job.id) return;
+  if (d.olay === 'gemini-ilerleme') { if (d.metin) showGen(d.metin, true); return; }
+  if (d.olay !== 'gemini-hata') return;
+  const manual = !['iptal', 'kapandi', 'giris'].includes(d.kod);
+  // Takıldığı yerde Gemini sekmesi açık kalır; kullanıcı orada tamamlarsa görsel yine buraya gelir
+  endWebJob({ keepLate: manual });
+  if (d.kod === 'iptal') { toast(d.metin || 'Durduruldu.'); return; }
+  const msg = d.kod === 'giris' || d.kod === 'kapandi' ? d.metin
+    : `${d.metin} Gemini sekmesi açık: orada tamamlarsan görsel kendiliğinden buraya gelir.`;
+  toast(msg, { kind: 'err', timeout: 0, action: d.teshis ? { label: 'Teşhisi kopyala', fn: () => copyText(JSON.stringify({ kod: d.kod, ...d.teshis }, null, 1)).then(() => toast('Teşhis kopyalandı; bana gönderebilirsin.')) } : null });
+}
+async function resumeWebJob() {
+  // Sayfa yenilendiyse yarım kalan işin görseli eklentide bekliyor olabilir
+  const id = state.post.webJob;
+  if (!id || !N.extCanGemini()) return;
+  try { const blob = await N.extGeminiResult(id); if (blob) { state.webLate = id; await receiveWebImage(id, blob); } } catch { /* yok */ }
+}
 async function sendToGemini() {
   const p = state.post, s = state.settings;
   if (!p.name && !p.t1) {
@@ -746,6 +830,7 @@ async function sendToGemini() {
     return;
   }
   if (!p.t1 && !p.t2) applyAutoTitles(true);
+  if (webGemini()) { await generateWeb(); return; }
   // Telefonda Gemini uygulaması fotoğrafla birlikte gelen yazıyı almıyor: önce nasıl gönderileceğini sor
   if (isTouch() && navigator.share && handoff().files.length && !s.handoffChoice) { askHandoff(); return; }
   await shareToGemini({ photos: s.handoffChoice !== 'text' });
@@ -1151,6 +1236,9 @@ function setEngine(v) {
 
 // ---------- Yeni / geçmiş
 function newPostFlow() {
+  // Yarım kalan Gemini işi eski gönderiye aitti: yeni gönderiye karışmasın
+  if (state.webJob) { const id = state.webJob.id; endWebJob(); N.extGeminiCancel(id); }
+  state.webLate = null;
   const old = state.post;
   const had = hasContent(old);
   state.post = newPost();
@@ -1919,8 +2007,16 @@ function bindEvents() {
   $('#btnRefs').addEventListener('click', downloadRefs);
 
   // Önizleme
-  $('#btnCancel').addEventListener('click', () => { state.abort?.abort(); state.fillCtrl?.abort(); });
-  $('#btnRefine').addEventListener('click', () => { const v = $('#fRefine').value.trim(); if (!v) { $('#fRefine').focus(); return; } generateImageApi({ refine: v }).then((ok) => { if (ok) $('#fRefine').value = ''; }); });
+  $('#btnCancel').addEventListener('click', () => {
+    state.abort?.abort(); state.fillCtrl?.abort();
+    if (state.webJob) { const id = state.webJob.id; endWebJob(); N.extGeminiCancel(id); toast('İptal edildi.'); }
+  });
+  N.onExtEvent(onWebEvent);
+  $('#btnRefine').addEventListener('click', () => {
+    const v = $('#fRefine').value.trim(); if (!v) { $('#fRefine').focus(); return; }
+    const run = webGemini() || !state.settings.apiKey ? generateWeb({ refine: v }) : generateImageApi({ refine: v });
+    run.then((ok) => { if (ok) $('#fRefine').value = ''; });
+  });
   $('#fRefine').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('#btnRefine').click(); } });
   $('#btnUndoBg').addEventListener('click', () => {
     const p = state.post;
@@ -1984,6 +2080,7 @@ function bindEvents() {
   $('#sTxtModel').addEventListener('change', (e) => { state.settings.textModel = e.target.value; saveSettings(); });
   $('#btnSpeed').addEventListener('click', speedTest);
   $('#sHandoff').addEventListener('change', (e) => { state.settings.handoffChoice = e.target.value; saveSettings(); });
+  $('#sWebGemini').addEventListener('change', (e) => { state.settings.webGemini = e.target.value; saveSettings(); updateEngine(); updateCTA(); updateBgTools(); });
   $('#sWaTarget').addEventListener('change', (e) => { state.settings.waTarget = e.target.value; saveSettings(); });
   $('#sSize').addEventListener('change', (e) => { state.settings.imageSize = e.target.value; saveSettings(); });
   $('#sResolver').addEventListener('change', (e) => setResolver(e.target.value));
@@ -2180,6 +2277,7 @@ async function init() {
   await renderNow();
   await handleLaunch();
   registerSW();
+  resumeWebJob();
   setupInstall();
   updateSetupCard();
   refreshModelsIfStale();

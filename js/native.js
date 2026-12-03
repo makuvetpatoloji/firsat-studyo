@@ -10,7 +10,9 @@ export class ReaderError extends Error {
 export const extVersion = () => document.documentElement.dataset.firsatOkuyucu || '';
 export const hasExtension = () => !!extVersion();
 // İndirme sayfasındaki zip'in sürümü
-export const EXT_LATEST = '1.1.0';
+export const EXT_LATEST = '1.2.0';
+// Gemini web üzerinden arka planda görsel üretimi 1.2.0 ile geldi
+export const extCanGemini = () => hasExtension() && extAtLeast('1.2.0');
 export function extAtLeast(min) {
   const a = extVersion().split('.').map((n) => parseInt(n, 10) || 0);
   const b = min.split('.').map((n) => parseInt(n, 10) || 0);
@@ -53,6 +55,28 @@ export async function extWhatsApp({ blob, text, name }, opts) {
   const b64 = await blobToBase64(blob);
   return extRequest('wa-gonder', '', { timeout: 15000, ...opts, veri: { id: `wa-${Date.now()}`, text, b64, mime: blob.type || 'image/jpeg', ad: name } });
 }
+
+// ---------- Gemini web (kullanıcının kendi Gemini hesabı): eklenti ayrı bir sekmede görseli üretir.
+// İş başlatılır, ilerleme ve sonuç olay olarak gelir: { olay: 'gemini-ilerleme' | 'gemini-sonuc' | 'gemini-hata', id, ... }
+const olayDinleyicileri = new Set();
+window.addEventListener('message', (ev) => {
+  const d = ev.data;
+  if (ev.source !== window || !d || d.kaynak !== 'firsat-eklenti' || !d.olay) return;
+  for (const fn of olayDinleyicileri) { try { fn(d); } catch (e) { console.warn(e); } }
+});
+export function onExtEvent(fn) { olayDinleyicileri.add(fn); return () => olayDinleyicileri.delete(fn); }
+export async function extGeminiStart({ id, prompt, files }) {
+  const gorseller = [];
+  for (const f of files) gorseller.push({ b64: await blobToBase64(f), mime: f.type || 'image/jpeg', ad: f.name });
+  return extRequest('gemini-olustur', '', { timeout: 20000, veri: { id, prompt, gorseller } });
+}
+export const extGeminiCancel = (id) => extRequest('gemini-iptal', '', { timeout: 6000, veri: { id } }).catch(() => {});
+export async function extGeminiResult(id) {
+  const r = await extRequest('gemini-sonuc-al', '', { timeout: 8000, veri: { id } });
+  return r && r.b64 ? b64ToBlob(r.b64, r.mime || 'image/png') : null;
+}
+export const extGeminiAck = (id) => extRequest('gemini-alindi', '', { timeout: 6000, veri: { id } }).catch(() => {});
+export const b64Blob = (b64, mime) => b64ToBlob(b64, mime || 'image/png');
 
 // Android uygulamasının gönderdiği #oku=<base64url(JSON)> yükü
 export function readPayload(hash) {

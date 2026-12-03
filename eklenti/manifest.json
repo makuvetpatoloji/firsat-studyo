@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "Fırsat Stüdyosu Okuyucu",
   "short_name": "Fırsat Okuyucu",
-  "version": "1.1.0",
-  "description": "Fırsat Stüdyosu için: linkleri kendi tarayıcında okur, hazır gönderiyi WhatsApp Web'de açık sohbete yerleştirir.",
+  "version": "1.2.0",
+  "description": "Fırsat Stüdyosu için: linkleri okur, Gemini görselini kendi Gemini hesabınla arka planda oluşturur, gönderiyi WhatsApp Web'e yerleştirir.",
   "icons": {
     "16": "icons/16.png",
     "32": "icons/32.png",
@@ -38,6 +38,15 @@
       ],
       "js": [
         "wa.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://gemini.google.com/*"
+      ],
+      "js": [
+        "gemini.js"
       ],
       "run_at": "document_idle"
     }

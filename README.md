@@ -58,6 +58,8 @@ Hepsiburada gibi mağazalar sunucudan gelen okumaları engelliyor. Okuyucu linki
 
 Eklentiyi güncellemek: yeni zip'i eski klasörün üstüne çıkar, `chrome://extensions`'ta eklentinin yenile (↻) düğmesine bas.
 
+**Gemini görseli arka planda (eklenti 1.2.0 ve üstü).** Bilgisayarda *Görsel oluştur*, Gemini API yerine kullanıcının Chrome'da açık olan kendi Gemini hesabını kullanır (Plus aboneliği; ek ücret yok). Eklenti `gemini.google.com/app`'i etkin olmayan yeni bir sekmede açar; `gemini.js` "Görsel oluştur" aracını seçer, istemi yazar, referans görselleri yapıştırır, gönderir ve yanıttaki görseli bulur. Görsel tam boyutta (`=s0`) indirilip uygulamaya iletilir, sekme kapanır. İş sekmeye bağlı saklandığı için arka plan çalışanı uyusa da sürer; uygulama bu arada yenilenirse sonuç eklentide bekler ve açılışta alınır. Gemini görsel yerine yazıyla cevap verirse, giriş yapılmamışsa ya da sayfa değiştiği için bir adım takılırsa sekme öne gelir ve kullanıcı orada tamamlayabilir; görsel çıkınca yine kendiliğinden uygulamaya gider. Hata bildiriminde "Teşhisi kopyala" sayfanın o anki durumunu verir. Telefonda Gemini uygulamasına üçüncü taraf erişimi olmadığından eski akış (Paylaş) sürer. Ayarlar > Görsel üretimi > "Bilgisayarda Gemini görseli" ile kapatılabilir.
+
 Sayfadan bilgi okuyan kod `okuyucu.js` (eklenti ve uygulama ortak kullanır; uygulama en güncelini siteden alır). APK, `android/build.sh` ile Gradle olmadan derlenir (Ubuntu: aapt, dx, zipalign, apksigner, android-sdk-platform-23); güncellemenin eski sürümün üstüne kurulabilmesi için aynı imza anahtarıyla imzalanmalı.
 
 ## Link çözücü (kısa linkler için, isteğe bağlı)

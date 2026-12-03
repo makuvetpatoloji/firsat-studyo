@@ -329,6 +329,13 @@
         <button type="button" role="radio" data-v="api">Gemini API</button>
       </div>
       <p class="hint">Gemini uygulaması: Plus aboneliğinle, ek ücret yok; uygulama istemi ve referansları Gemini'ye gönderir, çıkan görseli Paylaş ile geri alırsın. Gemini API: tamamen otomatik, ama görsel üretimi için AI Studio'da faturalandırma gerekir (görsel başına ücret).</p>
+      <div class="field" id="webGeminiField"><label for="sWebGemini">Bilgisayarda Gemini görseli</label>
+        <select id="sWebGemini">
+          <option value="on">Arka planda oluştur (Chrome eklentisiyle, Gemini hesabınla)</option>
+          <option value="off">Gemini'yi aç, görseli ben eklerim</option>
+        </select>
+        <p class="hint">Arka planda: uygulama, Chrome'da giriş yaptığın Gemini'de ayrı bir sekme açar, istemi ve referansları gönderir, çıkan görseli buraya getirip sekmeyi kapatır. Eklenti 1.2.0 ve üstü gerekir.</p>
+      </div>
       <div class="field"><label for="sHandoff">Telefonda ürün fotoğrafı varken Gemini'ye</label>
         <select id="sHandoff">
           <option value="">Her seferinde sor</option>
