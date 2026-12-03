@@ -22,6 +22,7 @@ chrome.runtime.onMessage.addListener((msg, sender, send) => {
         else if (msg.type === 'gemini-durdur') { await gBitir(tabId, { hata: 'iptal', metin: 'Gemini sekmesinden durduruldu.' }); send({ sonuc: true }); }
         else if (msg.type === 'gemini-gorsel') send({ sonuc: await gGorselUrl(tabId, msg.urls || []) });
         else if (msg.type === 'gemini-gorsel-veri') { await gTeslim(tabId, { b64: String(msg.b64 || ''), mime: msg.mime }); send({ sonuc: true }); }
+        else if (msg.type === 'gemini-sohbet') { await gSohbetKaydet(tabId, msg.url); send({ sonuc: true }); }
         else send({ hata: 'Bilinmeyen istek' });
         return;
       }
@@ -199,7 +200,23 @@ async function waGonder(v) {
 
 // ---------- Gemini web: kullanıcının kendi Gemini aboneliğiyle, ayrı bir sekmede görsel üretimi
 // İş sekmeye bağlı saklanır (gj_<sekme>): arka plan çalışanı uyusa da Gemini sekmesindeki betik işi sürdürür.
+// Bütün görseller tek bir Gemini sohbetine yazılır: ilk işin sohbet adresi saklanır, sonraki işler o sohbeti açar.
 const GEMINI_URL = 'https://gemini.google.com/app';
+const SOHBET = 'geminiSohbet';
+function sohbetAdresi(u) {
+  const s = String(u || '').split('#')[0];
+  return /^https:\/\/gemini\.google\.com\/(u\/\d+\/)?app\/[A-Za-z0-9_-]{6,}(\?[^\s]*)?$/.test(s) ? s : '';
+}
+async function gSohbetKaydet(tabId, url) {
+  const k = await gIsOku(tabId);
+  const u = sohbetAdresi(url);
+  if (!k || !u || k.is.sohbet === 'ayri') return;
+  await chrome.storage.local.set({ [SOHBET]: u });
+}
+async function gIsleri() {
+  const hepsi = await chrome.storage.session.get(null);
+  return Object.entries(hepsi).filter(([k, v]) => k.startsWith('gj_') && v && v.is).map(([k, v]) => ({ tabId: Number(k.slice(3)), kayit: v }));
+}
 const gAnahtar = (tabId) => 'gj_' + tabId;
 async function gIsOku(tabId) { const k = gAnahtar(tabId); return (await chrome.storage.session.get(k))[k] || null; }
 async function gIsYaz(tabId, kayit) { await chrome.storage.session.set({ [gAnahtar(tabId)]: kayit }); }
@@ -223,14 +240,26 @@ async function geminiBaslat(v, sender) {
     })).filter((g) => g.b64),
   };
   if (!is.prompt) throw new Error('İstem boş');
+  // Önceki iş takılıp elle tamamlanmayı bekliyorsa onu kapat; hâlâ çalışan bir iş varsa bu istek ayrı sohbette yürür
+  let mesgul = false;
+  for (const { tabId, kayit } of await gIsleri()) {
+    let acik = true;
+    try { await chrome.tabs.get(tabId); } catch (e) { acik = false; }
+    if (!acik) { await chrome.storage.session.remove(gAnahtar(tabId)); continue; }
+    if (kayit.durum === 'elle' || Date.now() - (kayit.at || 0) > 6 * 60000) await gBitir(tabId, { sessiz: true, uygulamaKalsin: true });
+    else mesgul = true;
+  }
+  const kayitli = sohbetAdresi((await chrome.storage.local.get(SOHBET))[SOHBET]);
+  is.sohbet = mesgul ? 'ayri' : kayitli ? 'ortak' : 'yeni';
+  const adres = is.sohbet === 'ortak' ? kayitli : GEMINI_URL;
   // Uygulamanın penceresi normal bir Chrome penceresiyse yanına, değilse (kurulu uygulama penceresi) son normal pencereye
   let windowId, index;
   try { const w = await chrome.windows.get(sender.tab.windowId); if (w.type === 'normal') { windowId = w.id; index = sender.tab.index + 1; } } catch (e) { /* yok */ }
   if (windowId === undefined) { try { const w = await chrome.windows.getLastFocused({ windowTypes: ['normal'] }); if (w && w.type === 'normal') windowId = w.id; } catch (e) { /* yok */ } }
   let tab;
-  if (windowId !== undefined) tab = await chrome.tabs.create({ windowId, index, url: GEMINI_URL, active: false });
-  else tab = (await chrome.windows.create({ url: GEMINI_URL, focused: false, state: 'minimized' })).tabs[0];
-  await gIsYaz(tab.id, { is, appTabId: sender.tab.id, gosterildi: false, at: Date.now() });
+  if (windowId !== undefined) tab = await chrome.tabs.create({ windowId, index, url: adres, active: false });
+  else tab = (await chrome.windows.create({ url: adres, focused: false, state: 'minimized' })).tabs[0];
+  await gIsYaz(tab.id, { is, appTabId: sender.tab.id, gosterildi: false, durum: 'calisiyor', at: Date.now() });
   return { kabul: true };
 }
 async function gGoster(tabId) {
@@ -248,19 +277,21 @@ async function gDurum(tabId, m) {
   if (!k || m.id !== k.is.id) return;
   if (m.tip === 'hata') {
     // Takıldığı yerde kullanıcı görsün ve isterse elle tamamlasın; görsel çıkınca yine uygulamaya gider
+    k.durum = 'elle';
+    await gIsYaz(tabId, k);
     await uygulamayaIlet(k, { tip: 'gemini-hata', kod: String(m.kod || 'hata'), metin: String(m.metin || ''), teshis: m.teshis || null });
     await gGoster(tabId);
   } else {
     await uygulamayaIlet(k, { tip: 'gemini-ilerleme', kod: String(m.kod || ''), metin: String(m.metin || '') });
   }
 }
-async function gBitir(tabId, { hata, metin, sessiz } = {}) {
+async function gBitir(tabId, { hata, metin, sessiz, uygulamaKalsin } = {}) {
   const k = await gIsOku(tabId);
   await chrome.storage.session.remove(gAnahtar(tabId));
   try { await chrome.tabs.sendMessage(tabId, { hedef: 'gemini', tip: 'iptal' }); } catch (e) { /* yok */ }
   if (k && hata && !sessiz) await uygulamayaIlet(k, { tip: 'gemini-hata', kod: hata, metin: metin || '' });
   try { await chrome.tabs.remove(tabId); } catch (e) { /* zaten kapalı */ }
-  if (k) { try { const t = await chrome.tabs.update(k.appTabId, { active: true }); await chrome.windows.update(t.windowId, { focused: true }); } catch (e) { /* yok */ } }
+  if (k && !uygulamaKalsin) { try { const t = await chrome.tabs.update(k.appTabId, { active: true }); await chrome.windows.update(t.windowId, { focused: true }); } catch (e) { /* yok */ } }
 }
 async function gGorselIndir(urls) {
   for (const u of urls) {

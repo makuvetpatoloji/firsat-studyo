@@ -1,6 +1,7 @@
-// Fırsat Stüdyosu → Gemini web (Plus aboneliği): uygulamanın bu iş için açtığı sekmede istemi ve
-// referans görselleri gönderir, üretilen görseli bulup uygulamaya geri yollar.
+// Fırsat Stüdyosu → Gemini web (kullanıcının kendi Gemini hesabı): uygulamanın bu iş için açtığı sekmede
+// istemi ve referans görselleri gönderir, üretilen görseli bulup uygulamaya geri yollar.
 // Yalnızca eklentinin açtığı sekmede çalışır; kullanıcının kendi Gemini sekmelerine dokunmaz.
+// Görseller hep aynı Gemini sohbetine yazılır: ilk işte açılan sohbetin adresi eklentide saklanır.
 (() => {
   if (window.__firsatGemini) return;
   window.__firsatGemini = true;
@@ -8,6 +9,7 @@
   const bekle = (ms) => new Promise((r) => setTimeout(r, ms));
   const harf = (s) => String(s || '').replace(/[^\p{L}\p{N}]/gu, '');
   const gorunur = (el) => !!el && el.isConnected && el.getClientRects().length > 0;
+  const yazisi = (el) => String((el && (el.innerText || el.textContent)) || '').trim();
   const kayit = [];
   let is = null;
   let iptal = false;
@@ -48,13 +50,34 @@
   }
 
   // ---------- Gemini sayfasını tanıma (birkaç seçici: sayfa değişirse biri tutsun)
-  function editorBul() {
-    for (const q of ['rich-textarea div[contenteditable="true"]', 'div.ql-editor[contenteditable="true"]', 'div[contenteditable="true"][role="textbox"]']) {
-      const el = document.querySelector(q);
-      if (el) return el;
+  // Yazı kutusu Quill editörü; yanındaki gizli .ql-clipboard da yazılabilir görünür, o atlanır.
+  const EDITOR_SECICILERI = [
+    'input-area-v2 rich-textarea .ql-editor[contenteditable="true"]',
+    'rich-textarea .ql-editor[contenteditable="true"]',
+    'rich-textarea [contenteditable="true"]',
+    '.ql-editor[contenteditable="true"]',
+    '[contenteditable="true"][role="textbox"]',
+    'input-area-v2 textarea',
+  ];
+  function editorAdaylari() {
+    const hepsi = new Set();
+    for (const q of EDITOR_SECICILERI) {
+      for (const e of document.querySelectorAll(q)) if (!e.classList.contains('ql-clipboard') && !e.closest('#firsat-gemini')) hepsi.add(e);
     }
-    return null;
+    return [...hepsi];
   }
+  function editorGorunur(e) {
+    if (!e || !e.isConnected) return false;
+    const r = e.getBoundingClientRect();
+    return r.width > 40 && r.height > 8 && r.right > 0 && r.bottom > 0 && r.left < innerWidth && getComputedStyle(e).visibility !== 'hidden';
+  }
+  // Görünen kutu; arka sekmede boyut 0 gelirse en azından gizlenmemiş olan
+  function editorBul() {
+    const a = editorAdaylari();
+    return a.find(editorGorunur) || a.find((e) => e.getClientRects().length > 0) || null;
+  }
+  const icerik = (e) => (!e ? '' : e.tagName === 'TEXTAREA' ? e.value : e.innerText);
+
   const GONDER = 'button[data-test-id="send-button"], button.send-button, button[aria-label*="Send" i], button[aria-label*="Gönder" i]';
   const DURDUR = 'button[aria-label*="Stop" i], button[aria-label*="Durdur" i], button[aria-label*="Interrupt" i], [data-test-id="stop-button"], button.stop';
   const ONIZLEME = '[data-test-id="image-preview"], uploader-file-preview, .file-preview-container, .attachment-preview, img[src^="blob:"]';
@@ -68,8 +91,11 @@
   const etkin = (b) => !!b && !b.disabled && b.getAttribute('aria-disabled') !== 'true';
   const uretiyor = () => [...document.querySelectorAll(DURDUR)].some(gorunur);
   const onizlemeSayisi = () => [...document.querySelectorAll(ONIZLEME)].filter((e) => !e.closest('user-query, .user-query, #firsat-gemini')).length;
-  // Gemini'nin çizdiği görseller: Google'ın görsel sunucusunda, kullanıcı mesajının dışında, profil resmi değil
-  function sonucGorselleri() {
+  const sonSorgu = () => { const q = document.querySelectorAll('user-query'); return q.length ? q[q.length - 1] : null; };
+  // Gemini'nin çizdiği görseller: Google'ın görsel sunucusunda, kullanıcı mesajının dışında, profil resmi değil.
+  // Sohbet uzun olduğundan eski yanıtların görselleri de sayfada: sorgudanSonra ile yalnızca son mesajdan sonrakiler.
+  function sonucGorselleri({ sorgudanSonra = false } = {}) {
+    const sorgu = sorgudanSonra ? sonSorgu() : null;
     return [...document.querySelectorAll('img')].filter((i) => {
       const src = i.currentSrc || i.src || '';
       if (!/^https:\/\/[a-z0-9.-]*googleusercontent\.com\//i.test(src)) return false;
@@ -77,6 +103,7 @@
       if (i.closest('user-query, .user-query, [data-test-id*="user-query"], #firsat-gemini')) return false;
       // Sayfada Gemini yanıt kutuları varsa görsel onlardan birinin içinde olmalı (kendi yüklediğimiz referanslar değil)
       if (document.querySelector('model-response') && !i.closest('model-response, response-container, .response-container, generated-image, single-image')) return false;
+      if (sorgu && !(sorgu.compareDocumentPosition(i) & Node.DOCUMENT_POSITION_FOLLOWING)) return false;
       const w = Math.max(i.naturalWidth || 0, i.width || 0, i.getBoundingClientRect().width || 0);
       return w === 0 || w >= 120; // arka sekmede henüz yüklenmemiş olabilir (0); küçük simgeler değil
     });
@@ -86,13 +113,48 @@
     const y = [...document.querySelectorAll('model-response, .model-response-text, message-content')].pop();
     return String((y && y.innerText) || '').trim().replace(/\s+/g, ' ').slice(0, 300);
   }
+
+  // ---------- "+" menüsü (yeni görünüm: "Yükleme ve araçlar"; eski görünüm: "Araçlar")
+  const ARAC_MENUSU = 'button[aria-label="Yükleme ve araçlar"], button[aria-label="Upload and tools"], input-area-v2 button[aria-label*="araçlar" i], input-area-v2 button[aria-label*="tools" i], button.toolbox-drawer-button, button[aria-label="Tools"], button[aria-label="Araçlar"]';
+  const MENU = '.cdk-overlay-pane [role="menu"], .cdk-overlay-pane .mat-mdc-menu-panel, .cdk-overlay-pane .toolbox-drawer-menu';
+  const GORSEL_ARACI = /görüntü oluştur|görsel oluştur|resim oluştur|create image|generate image/i;
+  const menuAcik = () => [...document.querySelectorAll(MENU)].some(gorunur);
+  async function menuAc() {
+    if (menuAcik()) return true;
+    const d = [...document.querySelectorAll(ARAC_MENUSU)].find((b) => gorunur(b) && !b.closest('#firsat-gemini'));
+    if (!d) return false;
+    d.click();
+    for (let i = 0; i < 10 && !menuAcik(); i++) await bekle(200);
+    await bekle(300);
+    return menuAcik() || !!document.querySelector('button.toolbox-drawer-item-list-button');
+  }
+  async function menuKapat() {
+    for (let i = 0; i < 2 && menuAcik(); i++) {
+      const a = document.activeElement;
+      const hedef = a && a !== document.body ? a : (document.querySelector(MENU) || document.body);
+      hedef.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, which: 27, bubbles: true, cancelable: true }));
+      await bekle(300);
+      const arka = document.querySelector('.cdk-overlay-backdrop');
+      if (menuAcik() && arka) { arka.click(); await bekle(300); }
+    }
+  }
+  const kapali = (b) => b.disabled || b.getAttribute('aria-disabled') === 'true' || b.classList.contains('disabled');
+
   function teshis() {
+    const kisa = (el) => (el && el.tagName ? `${el.tagName.toLowerCase()}.${String(el.className || '').split(' ').filter(Boolean).slice(0, 2).join('.')}` : '-');
     const btn = [...document.querySelectorAll('button')].filter(gorunur).slice(-14)
       .map((b) => `${b.getAttribute('aria-label') || ''}|${b.className.toString().split(' ').slice(0, 2).join('.')}|${b.dataset.testId || ''}`.slice(0, 60));
     return {
       adres: location.href.slice(0, 80),
-      adimlar: kayit.slice(-12),
-      editor: !!editorBul(),
+      surum: chrome.runtime.getManifest().version,
+      sohbet: (is && is.sohbet) || '',
+      gorunurluk: document.visibilityState,
+      odak: document.hasFocus(),
+      aktif: kisa(document.activeElement),
+      adimlar: kayit.slice(-14),
+      editorler: editorAdaylari().map((e) => `${kisa(e)}|${e.isConnected ? 'bağlı' : 'kopuk'}|${editorGorunur(e) ? 'görünür' : 'gizli'}|${harf(icerik(e)).length}`),
+      menuAcik: menuAcik(),
+      pencere: !!document.querySelector('mat-dialog-container'),
       onizleme: onizlemeSayisi(),
       googleGorsel: sonucGorselleri().length,
       yanit: document.querySelectorAll('model-response').length,
@@ -112,52 +174,110 @@
     }
     throw new IsHatasi(kod, mesaj);
   }
+  const GIRIS_MESAJI = 'Bu Chrome\'da Gemini\'ye giriş yapılmamış. Açılan sekmede Google hesabınla giriş yap, sonra yeniden dene.';
   function girisYok() {
     if (/accounts\.google\.com/.test(location.href)) return true;
     return !editorBul() && !!document.querySelector('a[href*="accounts.google.com/ServiceLogin"], a[href*="accounts.google.com/v3/signin"]');
   }
+  // Sayfa açılırken yazı kutusu yeniden çizilebilir: aynı kutu bir süre yerinde kalınca hazır say
+  async function editorHazir(sure) {
+    let son = null, beri = 0;
+    const e = await bekleBul(() => {
+      if (girisYok()) return 'giris';
+      const ed = editorBul();
+      if (ed !== son) { son = ed; beri = Date.now(); return null; }
+      return ed && document.readyState === 'complete' && Date.now() - beri >= 1200 ? ed : null;
+    }, sure, 'editor-yok', 'Gemini\'nin yazı kutusu bulunamadı.');
+    if (e === 'giris') throw new IsHatasi('giris', GIRIS_MESAJI);
+    return e;
+  }
   async function gorselAraci() {
-    // "Görsel oluştur" aracını seç; bulunamazsa istem yine görsel ister
+    // "Görüntü oluştur" aracını seç; bulunamazsa istem yine görsel ister
     try {
-      const secili = document.querySelector('button.toolbox-drawer-item-deselect-button');
-      if (secili && /image|görsel|görüntü|resim/i.test(secili.innerText || '')) return true;
-      const ac = document.querySelector('button.toolbox-drawer-button, button[aria-label="Tools"], button[aria-label="Araçlar"]');
-      if (!ac) return false;
-      ac.click();
-      await bekle(700);
-      const oge = [...document.querySelectorAll('button.toolbox-drawer-item-list-button, [role="menuitem"], [role="menuitemcheckbox"]')]
-        .find((b) => /create image|images|görsel oluştur|görüntü oluştur|resim oluştur/i.test(b.innerText || ''));
-      if (oge) { oge.click(); await bekle(600); return true; }
-      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
+      const eski = document.querySelector('button.toolbox-drawer-item-deselect-button');
+      if (eski && GORSEL_ARACI.test(yazisi(eski))) return true;
+      if (!(await menuAc())) return false;
+      const oge = [...document.querySelectorAll('button.toolbox-drawer-item-list-button, [role="menuitemcheckbox"], [role="menuitem"]')]
+        .find((b) => gorunur(b) && GORSEL_ARACI.test(yazisi(b) || b.getAttribute('aria-label') || ''));
+      // Giriş yapılmamışsa araçlar kapalıdır ve menüde "oturum açın" şeridi çıkar
+      if (oge && kapali(oge) && document.querySelector('[data-test-id="sign-out-banner"]')) { await menuKapat(); throw new IsHatasi('giris', GIRIS_MESAJI); }
+      let secili = !!oge && oge.getAttribute('aria-checked') === 'true';
+      if (oge && !secili && !kapali(oge)) { oge.click(); secili = true; await bekle(700); }
+      await menuKapat();
+      return secili;
+    } catch (e) {
+      if (e instanceof IsHatasi) throw e;
+      try { await menuKapat(); } catch (x) { /* yok */ }
       return false;
-    } catch (e) { return false; }
-  }
-  function sonaGit(ed) {
-    try {
-      const r = document.createRange(); r.selectNodeContents(ed); r.collapse(false);
-      const s = getSelection(); s.removeAllRanges(); s.addRange(r);
-    } catch (e) { /* seçim yok */ }
-  }
-  async function metinYaz(ed, metin) {
-    ed.focus(); sonaGit(ed);
-    try { document.execCommand('insertText', false, metin); } catch (e) { /* aşağıda yedek */ }
-    await bekle(400);
-    const yeterli = () => harf(ed.innerText).length >= harf(metin).length * 0.6;
-    if (yeterli()) return true;
-    if (!harf(ed.innerText).length) {
-      const d = new DataTransfer(); d.setData('text/plain', metin);
-      ed.focus();
-      ed.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true }));
-      await bekle(400);
     }
-    return yeterli();
   }
-  async function gorselleriEkle(ed, dosyalar) {
+  function sonaGit(e) {
+    try {
+      if (e.tagName === 'TEXTAREA') { e.setSelectionRange(e.value.length, e.value.length); return; }
+      const r = document.createRange(); r.selectNodeContents(e); r.collapse(false);
+      const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+    } catch (x) { /* seçim yok */ }
+  }
+  function hepsiniSec(e) {
+    e.focus();
+    try {
+      if (e.tagName === 'TEXTAREA') { e.select(); return; }
+      const r = document.createRange(); r.selectNodeContents(e);
+      const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+    } catch (x) { /* seçim yok */ }
+  }
+  // Her denemede yazı kutusu yeniden bulunur: Gemini kutuyu yeniden çizdiyse eski kutuya yazılmaz.
+  async function metinYaz(metin) {
+    const hedef = harf(metin).length;
+    const yeterli = (e) => !!e && harf(icerik(e)).length >= hedef * 0.6;
+    for (let deneme = 1; deneme <= 3; deneme++) {
+      if (iptal) throw new IsHatasi('iptal', 'Durduruldu.');
+      let ed = editorBul();
+      if (!ed) { kayit.push(`yazma ${deneme}: kutu yok`); await bekle(1500); continue; }
+      if (yeterli(ed)) return ed;
+      // Kutuda eski ya da yarım yazı kaldıysa temizle
+      if (harf(icerik(ed)).length) { hepsiniSec(ed); try { document.execCommand('delete'); } catch (x) { /* yok */ } await bekle(250); }
+      // 1) Tarayıcının kendi yazma komutu
+      ed.focus(); sonaGit(ed);
+      try { document.execCommand('insertText', false, metin); } catch (x) { /* sonraki yol */ }
+      await bekle(500);
+      ed = editorBul() || ed;
+      if (yeterli(ed)) return ed;
+      // 2) Yapıştırma olayı
+      if (!harf(icerik(ed)).length) {
+        const d = new DataTransfer(); d.setData('text/plain', metin);
+        ed.focus(); sonaGit(ed);
+        ed.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true }));
+        await bekle(500);
+        ed = editorBul() || ed;
+        if (yeterli(ed)) return ed;
+      }
+      // 3) Satırları doğrudan kutuya koy; editör değişikliği kendisi okur
+      if (!harf(icerik(ed)).length) {
+        if (ed.tagName === 'TEXTAREA') Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(ed, metin);
+        else ed.replaceChildren(...metin.split('\n').map((satir) => { const p = document.createElement('p'); if (satir) p.textContent = satir; else p.append(document.createElement('br')); return p; }));
+        ed.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: metin }));
+        await bekle(600);
+        ed = editorBul() || ed;
+        if (yeterli(ed)) return ed;
+      }
+      kayit.push(`yazma ${deneme}: tutmadı (${harf(icerik(ed)).length}/${hedef})`);
+      await bekle(1500);
+    }
+    return null;
+  }
+  function dosyaGirdisi() {
+    const hepsi = [...document.querySelectorAll('input[type="file"]')].filter((i) => !i.closest('#firsat-gemini'));
+    return hepsi.find((i) => /image/.test(i.accept || '')) || hepsi[0] || null;
+  }
+  async function gorselleriEkle(dosyalar) {
     if (!dosyalar.length) return;
     const ilk = onizlemeSayisi();
     const beklenen = () => onizlemeSayisi() >= ilk + dosyalar.length;
     // 1) Yapıştır: Gemini Ctrl+V ile gelen görselleri ekler
     for (const f of dosyalar) {
+      const ed = editorBul();
+      if (!ed) break;
       const d = new DataTransfer(); d.items.add(f);
       ed.focus();
       ed.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true }));
@@ -166,32 +286,50 @@
     try { await bekleBul(beklenen, 8000, 'x', ''); return; } catch (e) { if (iptal) throw e; }
     // 2) Sürükle-bırak
     if (onizlemeSayisi() === ilk) {
-      const alan = ed.closest('input-area-v2, .input-area, .text-input-field, form') || ed;
-      const d = new DataTransfer(); dosyalar.forEach((f) => d.items.add(f));
-      for (const t of ['dragenter', 'dragover', 'drop']) alan.dispatchEvent(new DragEvent(t, { dataTransfer: d, bubbles: true, cancelable: true }));
-      try { await bekleBul(beklenen, 8000, 'x', ''); return; } catch (e) { if (iptal) throw e; }
+      const ed = editorBul();
+      const alan = (ed && ed.closest('input-area-v2, .input-area, .text-input-field, form')) || document.querySelector('input-area-v2, .xap-uploader-dropzone');
+      if (alan) {
+        const d = new DataTransfer(); dosyalar.forEach((f) => d.items.add(f));
+        for (const t of ['dragenter', 'dragover', 'drop']) alan.dispatchEvent(new DragEvent(t, { dataTransfer: d, bubbles: true, cancelable: true }));
+        try { await bekleBul(beklenen, 8000, 'x', ''); return; } catch (e) { if (iptal) throw e; }
+      }
     }
-    // 3) Sayfadaki dosya seçici
-    const giris = [...document.querySelectorAll('input[type="file"]')].find((i) => !i.closest('#firsat-gemini'));
-    if (giris && onizlemeSayisi() === ilk) {
-      const d = new DataTransfer(); dosyalar.forEach((f) => d.items.add(f));
-      giris.files = d.files;
-      giris.dispatchEvent(new Event('change', { bubbles: true }));
-      try { await bekleBul(beklenen, 10000, 'x', ''); return; } catch (e) { if (iptal) throw e; }
+    // 3) Sayfadaki dosya seçici (yeni görünümde "+" menüsü açılınca oluşur)
+    if (onizlemeSayisi() === ilk) {
+      let giris = dosyaGirdisi();
+      if (!giris && (await menuAc())) giris = dosyaGirdisi();
+      if (giris) {
+        const d = new DataTransfer(); dosyalar.forEach((f) => d.items.add(f));
+        giris.files = d.files;
+        giris.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      await menuKapat();
+      if (giris) { try { await bekleBul(beklenen, 10000, 'x', ''); return; } catch (e) { if (iptal) throw e; } }
     }
     if (onizlemeSayisi() === ilk) throw new IsHatasi('gorsel-eklenemedi', 'Referans görseller Gemini\'ye eklenemedi.');
   }
-  async function gonder(ed) {
+  async function gonder() {
     // Görseller yüklenirken Gönder düğmesi kapalıdır; açılmasını bekle
-    const btn = await bekleBul(() => { const b = gonderBul(ed); return etkin(b) ? b : null; }, 60000, 'gonder-yok', 'Gemini\'nin Gönder düğmesi bulunamadı ya da açılmadı.');
+    const btn = await bekleBul(() => { const b = gonderBul(editorBul()); return etkin(b) ? b : null; }, 60000, 'gonder-yok', 'Gemini\'nin Gönder düğmesi bulunamadı ya da açılmadı.');
     const once = document.querySelectorAll('user-query').length;
     btn.click();
-    const gitti = () => uretiyor() || document.querySelectorAll('user-query').length > once || harf(ed.innerText).length < 5;
+    const gitti = () => { const e = editorBul(); return uretiyor() || document.querySelectorAll('user-query').length > once || (!!e && harf(icerik(e)).length < 5); };
     try { await bekleBul(gitti, 6000, 'x', ''); return; } catch (e) { if (iptal) throw e; }
     // Yedek: Enter
-    ed.focus();
-    ed.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }));
+    const ed = editorBul();
+    if (ed) { ed.focus(); ed.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true })); }
     await bekleBul(gitti, 6000, 'gonderilemedi', 'İstem Gemini\'ye gönderilemedi.');
+  }
+  // İlk mesajdan sonra adres /app/<sohbet> olur; eklenti bu sohbeti saklar, sonraki görseller de buraya yazılır
+  async function sohbetiBildir(gecikme, deneme = 60) {
+    if (gecikme) await bekle(gecikme);
+    for (let i = 0; i < deneme && !iptal; i++) {
+      if (/\/app\/[A-Za-z0-9_-]{6,}/.test(location.pathname)) {
+        await chrome.runtime.sendMessage({ type: 'gemini-sohbet', id: is.id, url: location.href.split('#')[0] }).catch(() => {});
+        return;
+      }
+      if (i < deneme - 1) await bekle(1000);
+    }
   }
   async function sonucBekle(once) {
     const basla = Date.now();
@@ -200,7 +338,7 @@
       if (iptal) throw new IsHatasi('iptal', 'Durduruldu.');
       const sur = uretiyor();
       if (sur) { uretimGoruldu = true; bosSure = 0; }
-      const yeni = sonucGorselleri().filter((i) => !once.has(i));
+      const yeni = sonucGorselleri({ sorgudanSonra: true }).filter((i) => !once.has(i));
       if (yeni.length) {
         ilkGorsel = ilkGorsel || Date.now();
         // Üretim bittiyse ya da görsel bir süredir duruyorsa al
@@ -242,34 +380,44 @@
     return null;
   }
   const blobB64 = (b) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = () => rej(r.error); r.readAsDataURL(b); });
-
-  async function calistir() {
-    panelYaz('Gemini hazırlanıyor…');
-    const ed = await bekleBul(() => (girisYok() ? 'giris' : editorBul()), 30000, 'editor-yok', 'Gemini\'nin yazı kutusu bulunamadı.');
-    if (ed === 'giris') throw new IsHatasi('giris', 'Bu Chrome\'da Gemini\'ye giriş yapılmamış. Açılan sekmede Google hesabınla giriş yap, sonra yeniden dene.');
-    await bekle(800);
-    if (is.arac !== false) { ilerleme('arac', 'Görsel oluşturma aracı seçiliyor…'); await gorselAraci(); }
-    ilerleme('metin', 'İstem yazılıyor…');
-    if (!(await metinYaz(ed, is.prompt))) throw new IsHatasi('metin-yazilamadi', 'İstem Gemini\'nin yazı kutusuna yazılamadı.');
-    const dosyalar = (is.gorseller || []).map((g, i) => {
-      const bin = atob(g.b64); const u = new Uint8Array(bin.length);
-      for (let k = 0; k < bin.length; k++) u[k] = bin.charCodeAt(k);
-      return new File([u], g.ad || `referans-${i + 1}.jpg`, { type: g.mime || 'image/jpeg' });
-    });
-    if (dosyalar.length) { ilerleme('gorseller', `${dosyalar.length} referans görsel ekleniyor…`); await gorselleriEkle(ed, dosyalar); }
-    const once = new Set(sonucGorselleri());
-    ilerleme('gonder', 'Gönderiliyor…');
-    await gonder(ed);
-    ilerleme('ciziyor', 'Gemini görseli çiziyor…');
-    const img = await sonucBekle(once);
+  async function teslimEt(img) {
     ilerleme('indiriliyor', 'Görsel uygulamaya aktarılıyor…');
+    await sohbetiBildir(0, 1);
     const src = img.currentSrc || img.src;
-    const c = await chrome.runtime.sendMessage({ type: 'gemini-gorsel', id: is.id, urls: [tamBoy(src), src] });
+    const c = await chrome.runtime.sendMessage({ type: 'gemini-gorsel', id: is.id, urls: [tamBoy(src), src] }).catch(() => null);
     if (c && c.sonuc) { panelYaz('Görsel uygulamaya gönderildi.'); return; }
     const b = await sayfadaIndir(img);
     if (!b) throw new IsHatasi('indirilemedi', 'Görsel Gemini\'den alınamadı.');
     await chrome.runtime.sendMessage({ type: 'gemini-gorsel-veri', id: is.id, b64: await blobB64(b), mime: b.type || 'image/png' });
     panelYaz('Görsel uygulamaya gönderildi.');
+  }
+
+  // Aynı sohbette önceki ürünlerin görselleri de durur: Gemini yalnızca bu mesaja baksın
+  const ORTAK_ONEK = 'NEW, SEPARATE REQUEST: use only the instructions and photos in this message. Ignore all earlier messages and images in this chat.';
+  async function calistir() {
+    panelYaz('Gemini hazırlanıyor…');
+    await editorHazir(45000);
+    if (is.arac !== false) {
+      ilerleme('arac', 'Görsel oluşturma aracı seçiliyor…');
+      if (!(await gorselAraci())) kayit.push('araç seçilemedi');
+      // Araç seçilince yazı kutusu yeniden çizilebilir
+      await editorHazir(15000);
+    }
+    ilerleme('metin', 'İstem yazılıyor…');
+    const istem = is.sohbet === 'ortak' ? `${ORTAK_ONEK}\n\n${is.prompt}` : is.prompt;
+    if (!(await metinYaz(istem))) throw new IsHatasi('metin-yazilamadi', 'İstem Gemini\'nin yazı kutusuna yazılamadı.');
+    const dosyalar = (is.gorseller || []).map((g, i) => {
+      const bin = atob(g.b64); const u = new Uint8Array(bin.length);
+      for (let k = 0; k < bin.length; k++) u[k] = bin.charCodeAt(k);
+      return new File([u], g.ad || `referans-${i + 1}.jpg`, { type: g.mime || 'image/jpeg' });
+    });
+    if (dosyalar.length) { ilerleme('gorseller', `${dosyalar.length} referans görsel ekleniyor…`); await gorselleriEkle(dosyalar); }
+    const once = new Set(sonucGorselleri());
+    ilerleme('gonder', 'Gönderiliyor…');
+    await gonder();
+    sohbetiBildir(5000);
+    ilerleme('ciziyor', 'Gemini görseli çiziyor…');
+    await teslimEt(await sonucBekle(once));
   }
 
   async function basla(gelen) {
@@ -291,16 +439,9 @@
     const bitis = Date.now() + 10 * 60000;
     while (Date.now() < bitis && !iptal) {
       await bekle(1000);
-      const yeni = sonucGorselleri().filter((i) => !once.has(i));
+      const yeni = sonucGorselleri({ sorgudanSonra: true }).filter((i) => !once.has(i));
       if (yeni.length && !uretiyor()) {
-        const img = yeni[yeni.length - 1];
-        const src = img.currentSrc || img.src;
-        const c = await chrome.runtime.sendMessage({ type: 'gemini-gorsel', id: is.id, urls: [tamBoy(src), src] }).catch(() => null);
-        if (!(c && c.sonuc)) {
-          const b = await sayfadaIndir(img);
-          if (b) await chrome.runtime.sendMessage({ type: 'gemini-gorsel-veri', id: is.id, b64: await blobB64(b), mime: b.type || 'image/png' }).catch(() => {});
-        }
-        panelYaz('Görsel uygulamaya gönderildi.');
+        try { await teslimEt(yeni[yeni.length - 1]); } catch (e) { /* kullanıcı sekmede görür */ }
         return;
       }
     }

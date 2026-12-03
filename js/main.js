@@ -13,7 +13,7 @@ import { Composer, loadFonts, THEMES } from './composer.js';
 import { normalizeImage, blobToBase64, bitmapOf, makeThumb, blobToDataURL, dataURLToBlob, isImageFile } from './img.js';
 import { shareFiles, copyText, copyImage, downloadBlob, canShareFiles } from './share.js';
 
-const APP_VERSION = '1.9.0';
+const APP_VERSION = '1.9.1';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const isTouch = () => matchMedia('(pointer: coarse)').matches;
@@ -78,7 +78,7 @@ function defaultSettings() {
     igLinkLine: '🔗 Ürün Linki Profilimde ve Hikayemde', igKeepLink: false, igBold: false,
     igHashtags: '#teknoyaşam #fırsat #indirim #teknoloji #oyunbilgisayarı',
     amazonTag: '', bannerColor: '#0E1A29', exportType: 'image/jpeg', rotateTheme: false, lastTheme: 'steps',
-    resolverUrl: '', resolverDraftKey: '', handoffChoice: '', logoPack: 0, waTarget: '', bgFit: 'fit', textSize: 'm', webGemini: 'on',
+    resolverUrl: '', resolverDraftKey: '', handoffChoice: '', logoPack: 0, waTarget: '', bgFit: 'fit', textSize: 'm', webGemini: 'on', extHint: '',
     person: [], personGender: 'male', style: null, setupDismissed: false, backupKey: false, recent: [], stores,
   };
 }
@@ -466,6 +466,14 @@ function updateSources() {
   if (g.html) { const f = el('iframe', { sandbox: 'allow-popups allow-popups-to-escape-sandbox', title: 'Google arama önerileri' }); f.srcdoc = g.html; kids.push(f); }
   box.replaceChildren(...kids);
 }
+// Eklentinin yeni sürümü çıktıysa bilgisayarda bir kez söyle
+function extUpdateHint() {
+  const s = state.settings;
+  if (isTouch() || !N.hasExtension() || N.extAtLeast(N.EXT_LATEST) || s.extHint === N.EXT_LATEST) return;
+  s.extHint = N.EXT_LATEST;
+  saveSettings();
+  toast(`Chrome eklentisinin yeni sürümü var (${N.EXT_LATEST}): Gemini'nin yeni görünümünde görseli kendisi çizer ve hep aynı Gemini sohbetine yazar.`, { timeout: 0, action: { label: 'Güncelle', fn: () => openSettings('reader') } });
+}
 function updateSetupCard() {
   const card = $('#setupCard'), gizli = !!state.settings.setupDismissed;
   if (card.hidden === gizli) return;
@@ -835,8 +843,10 @@ function onWebEvent(d) {
   // Takıldığı yerde Gemini sekmesi açık kalır; kullanıcı orada tamamlarsa görsel yine buraya gelir
   endWebJob({ keepLate: manual });
   if (d.kod === 'iptal') { toast(d.metin || 'Durduruldu.'); return; }
-  const msg = d.kod === 'giris' || d.kod === 'kapandi' ? d.metin
-    : `${d.metin} Gemini sekmesi açık: orada tamamlarsan görsel kendiliğinden buraya gelir.`;
+  // Gemini sayfası değişince eski eklenti takılabilir: yenisi varsa söyle
+  const eski = N.hasExtension() && !N.extAtLeast(N.EXT_LATEST) ? ` Eklentinin yeni sürümü (${N.EXT_LATEST}) var: Ayarlar → Kurulum'dan güncelle.` : '';
+  const msg = (d.kod === 'giris' || d.kod === 'kapandi' ? d.metin
+    : `${d.metin} Gemini sekmesi açık: orada tamamlarsan görsel kendiliğinden buraya gelir.`) + eski;
   toast(msg, { kind: 'err', timeout: 0, action: d.teshis ? { label: 'Teşhisi kopyala', fn: () => copyText(JSON.stringify({ kod: d.kod, ...d.teshis }, null, 1)).then(() => toast('Teşhis kopyalandı; bana gönderebilirsin.')) } : null });
 }
 async function resumeWebJob() {
@@ -2366,6 +2376,7 @@ async function init() {
   resumeWebJob();
   setupInstall();
   updateSetupCard();
+  extUpdateHint();
   refreshModelsIfStale();
   navigator.storage?.persist?.().catch(() => {});
   document.documentElement.dataset.ready = '1';
