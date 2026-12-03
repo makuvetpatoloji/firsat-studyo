@@ -215,10 +215,13 @@ function layoutPrice(ctx, W, u, padL, padR, priceStr, pill, boxPad) {
   return { ...measure(80 * u), pillRow: !!pill };
 }
 
-function layout(ctx, W, H, u, post, theme) {
+// Kanal logosu fiyat satırının sağ ucunda durur: fiyat ve yanındaki etiket ona değmesin diye sağda yer ayrılır
+export const CHANNEL_D = 190;
+function layout(ctx, W, H, u, post, theme, logoD = 0) {
   const inset = theme === 'glass' ? 40 * u : 0;
   const padL = inset + (theme === 'glass' ? 64 * u : 64 * u);
   const padR = inset + 56 * u;
+  const padRPrice = padR + (logoD ? logoD + 34 * u : 0);
   const titleMax = W - padL - padR - (theme === 'steps' ? 110 * u : 0);
   const rows = [];
   const t1 = str(post.t1), t2 = str(post.t2);
@@ -229,7 +232,7 @@ function layout(ctx, W, H, u, post, theme) {
   if (deal) rows.push(deal);
   const pill = pillText(post);
   const boxPad = theme === 'brand' ? 30 * u : 0;
-  const P = priceStr || pill ? layoutPrice(ctx, W, u, padL, padR, priceStr, pill, boxPad) : null;
+  const P = priceStr || pill ? layoutPrice(ctx, W, u, padL, padRPrice, priceStr, pill, boxPad) : null;
   if (P?.pillRow && P.pill) rows.push({ k: 'pill', h: P.pill.h + 28 * u, w: P.pill.w });
   if (!rows.length && !priceStr) return null;
   const priceH = priceStr ? P.s * 1.02 + boxPad * 2 + (theme === 'brand' ? 40 : 28) * u : 0;
@@ -240,7 +243,7 @@ function layout(ctx, W, H, u, post, theme) {
   const top = H - bottomGap - inner;
   let y = top + topPad;
   for (const r of rows) { r.y = y; y += r.h; }
-  return { theme, inset, padL, padR, rows, P, priceStr, pill, priceY: y, priceH, top, bottom: H - bottomGap, boxPad };
+  return { theme, inset, padL, padR, rows, P, priceStr, pill, priceY: y, priceH, top, bottom: H - bottomGap, boxPad, logoD };
 }
 
 // Eski fiyat (eğik çizgiyle) ve "Piyasanın ~X TL Altında" etiketi: fiyatın hemen üstünde kendi satırı
@@ -498,6 +501,44 @@ function drawStickers(S, tagBottom) {
   }
 }
 
+// Kanal logosu: yuvarlak logolar daire içinde, yatay logolar koyu yuvarlak köşeli kutuda; ince açık kenar ve gölge
+function drawChannelLogo(ctx, img, cx, cy, D, u) {
+  const r = img.width / img.height;
+  ctx.save();
+  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+  if (r > 0.88 && r < 1.14) {
+    ctx.save(); shadow(ctx, u, 28, 10, 0.5); ctx.fillStyle = '#0B1422';
+    ctx.beginPath(); ctx.arc(cx, cy, D / 2, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+    ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, D / 2, 0, Math.PI * 2); ctx.clip();
+    ctx.drawImage(img, cx - D / 2, cy - D / 2, D, D); ctx.restore();
+    ctx.strokeStyle = 'rgba(255,255,255,0.6)'; ctx.lineWidth = 3 * u;
+    ctx.beginPath(); ctx.arc(cx, cy, D / 2 + 1.5 * u, 0, Math.PI * 2); ctx.stroke();
+  } else {
+    const h = D * 0.72, w = Math.min(D * 2.4, h * r + 36 * u), x = cx + D / 2 - w, y = cy - h / 2;
+    ctx.save(); shadow(ctx, u, 26, 8, 0.45); ctx.fillStyle = 'rgba(11,20,34,0.92)';
+    ctx.beginPath(); ctx.roundRect(x, y, w, h, 22 * u); ctx.fill(); ctx.restore();
+    drawContain(ctx, img, x + 18 * u, y + 14 * u, w - 36 * u, h - 28 * u);
+    ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 2.5 * u;
+    ctx.beginPath(); ctx.roundRect(x, y, w, h, 22 * u); ctx.stroke();
+  }
+  ctx.restore();
+}
+function placeChannelLogo(S) {
+  const { ctx, W, H, u, lay, logos, post } = S;
+  const img = logos.channel;
+  if (!img || post.channelMark === false) return;
+  const D = CHANNEL_D * u;
+  if (!lay) { drawChannelLogo(ctx, img, W - 48 * u - D / 2, H - 48 * u - D / 2, D, u); return; }
+  const cx = W - lay.padR - D / 2;
+  if (lay.priceStr) {
+    // Fiyat satırının ortasına hizalı
+    const cy = lay.priceY + (lay.P.s * 1.02 + lay.boxPad * 2) / 2;
+    drawChannelLogo(ctx, img, cx, Math.min(cy, lay.bottom - 18 * u - D / 2), D, u);
+  } else {
+    drawChannelLogo(ctx, img, cx, lay.bottom - 26 * u - D / 2, D, u);
+  }
+}
+
 function drawDiscount(S, pct) {
   const { ctx, W, u } = S;
   const r = 108 * u, cx = W - 70 * u - r, cy = 210 * u + r;
@@ -541,7 +582,8 @@ export class Composer {
     const theme = THEMES.some((t) => t.id === post.theme) ? post.theme : 'steps';
     // Yazı boyutu: bant, rozetler ve etiketler birlikte küçülür; konumlar kenarlara bağlı kalır
     const uo = u * (TEXT_SCALE[settings?.textSize] || TEXT_SCALE.m);
-    const lay = full ? null : layout(ctx, W, H, uo, post, theme);
+    const logoD = logos.channel && post.channelMark !== false ? CHANNEL_D * uo : 0;
+    const lay = full ? null : layout(ctx, W, H, uo, post, theme, logoD);
     const fit = settings?.bgFit !== 'fill';
     if (bg && fit) {
       // Yazı bandının üstüne sığdır; bandın biraz altına girebilir. Gemini yazdıysa tüm çerçeve.
@@ -549,14 +591,16 @@ export class Composer {
       drawFitted(ctx, bg, W, H, areaH, u);
     } else if (bg) drawCover(ctx, bg, 0, 0, W, H, 0.4);
     else drawFallback(ctx, W, H, u, prod, lay ? lay.top : H);
-    if (full) return null;
     const S = { ctx, W, H, u: uo, post, store, logos, settings, bg, lay };
+    // Gemini her şeyi yazdıysa yalnızca kanal logosu eklenir (istemde sağ alt köşe boş bırakılır)
+    if (full) { placeChannelLogo(S); return null; }
     if (lay) {
       if (theme === 'glass') drawGlass(S);
       else if (theme === 'brand') drawBrand(S);
       else drawSteps(S);
       if (post.mobileOnly && post.mobileStrip !== false && store) drawMobileStrip(S);
     }
+    placeChannelLogo(S);
     const tagH = drawBadges(S);
     drawStickers(S, tagH);
     if (post.discBadge) { const pct = discount(post.price, post.old); if (pct) drawDiscount(S, pct); }

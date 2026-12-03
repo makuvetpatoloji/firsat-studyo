@@ -252,6 +252,7 @@
         <label class="switch"><input type="checkbox" id="fOldImg"><span>Eski fiyatı görselde göster</span></label>
         <label class="switch"><input type="checkbox" id="fMarketImg"><span>Piyasa farkını görselde göster</span></label>
         <label class="switch"><input type="checkbox" id="fStrip"><span>"Mobil uygulamaya özel" şeridi</span></label>
+        <label class="switch" id="fChannelField"><input type="checkbox" id="fChannel"><span>Kanal logosu (Tekno Yaşam)</span></label>
       </details>
       <div class="field">
         <label for="fExtra">Gemini'ye not</label>
@@ -393,6 +394,19 @@
           <div class="field"><label for="sExport">Dosya türü</label><select id="sExport"><option value="image/jpeg">JPEG, küçük dosya</option><option value="image/png">PNG, kayıpsız</option></select></div>
         </div>
         <label class="switch"><input type="checkbox" id="sRotateTheme"><span>Alt bant temasını her yeni paylaşımda değiştir</span></label>
+        <h4>Kanal logosu</h4>
+        <div class="channel-logo">
+          <div class="channel-thumb" id="channelLogoThumb"></div>
+          <div>
+            <p class="hint" id="channelLogoInfo" role="status"></p>
+            <div class="btn-row">
+              <button class="btn small" type="button" id="btnChannelLogo">Logoyu değiştir</button>
+              <button class="btn small" type="button" id="btnChannelLogoDel">Kaldır</button>
+            </div>
+            <p class="hint">Kare ya da yuvarlak, en az 500×500 piksel bir logo daha keskin görünür. Yatay logolar koyu bir kutu içinde gösterilir.</p>
+          </div>
+        </div>
+        <input type="file" id="fileChannelLogo" accept="image/*" hidden>
       </section>
     </div>
 

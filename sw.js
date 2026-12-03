@@ -1,5 +1,5 @@
 /* Fırsat Stüdyosu service worker: çevrimdışı kabuk + Android paylaşım hedefi */
-const VERSION = 'fs-1.10.1';
+const VERSION = 'fs-1.11.0';
 const ASSETS = [
   './', './index.html', './app.css', './manifest.webmanifest',
   './js/main.js', './js/db.js', './js/stores.js', './js/format.js', './js/caption.js', './js/style.js',
@@ -8,7 +8,7 @@ const ASSETS = [
   './fonts/archivo-latin.woff2', './fonts/archivo-latin-ext.woff2',
   './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/maskable-512.png',
   './icons/apple-touch-icon.png', './icons/favicon-32.png',
-  './logolar/amazon-kare.png', './logolar/amazon-yatay.png', './logolar/gaminggen-kare.png', './logolar/hepsiburada-kare.png', './logolar/hepsiburada-yatay.png', './logolar/incehesap-kare.png', './logolar/n11-kare.png', './logolar/n11-yatay.png', './logolar/pckolik-kare.png', './logolar/pckolik-yatay.png',
+  './logolar/amazon-kare.png', './logolar/amazon-yatay.png', './logolar/gaminggen-kare.png', './logolar/hepsiburada-kare.png', './logolar/hepsiburada-yatay.png', './logolar/incehesap-kare.png', './logolar/n11-kare.png', './logolar/n11-yatay.png', './logolar/pckolik-kare.png', './logolar/pckolik-yatay.png', './logolar/tekno-yasam.webp',
 ];
 
 self.addEventListener('install', (event) => {

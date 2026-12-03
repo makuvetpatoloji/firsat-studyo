@@ -42,6 +42,14 @@ Bilgisayarda düzenleme ekranı tek sayfadır: Ürün, Fiyat, Ek satırlar ve G�
 
 Kısayol: Ctrl+Enter ana düğmeye basar.
 
+## Kanal logosu
+
+Tekno Yaşam logosu (`logolar/tekno-yasam.webp`, kanal profil resminden daire biçiminde kırpıldı) her paylaşım görselinde fiyat satırının sağ ucunda durur: Kare, 4:5 ve Hikaye boyutlarında, üç alt bant temasında da. Fiyat ve yanındaki taksit etiketi logoya değmesin diye fiyat satırında sağda yer ayrılır (sığmazsa etiket kendi satırına iner). "Gemini yazsın" kipinde Gemini'ye sağ alt köşeyi boş bırakması söylenir, logo oraya uygulama tarafından konur; logoyu Gemini'ye çizdirmiyoruz çünkü harfleri (YAŞAM) bozabiliyor.
+
+- Ayarlar → Görsel → Görünüm → Kanal logosu: "Logoyu değiştir" (kanal logosu değişirse yenisi yüklenir), "Kaldır" (geri alınabilir). Kare ya da yuvarlak logolar daire içinde, yatay logolar koyu bir kutuda gösterilir. En az 500×500 piksel önerilir; uygulamayla gelen logo 120 piksellik profil resminden olduğu için büyük hali yüklenirse daha keskin olur.
+- Tek bir gönderide istenmezse: Görsel → Görsel üstü etiketler → "Kanal logosu (Tekno Yaşam)".
+- Yedek dosyasına logo da girer.
+
 ## Fiyat doğruluğu
 
 Okuyucu (Chrome eklentisi 1.4.1, Android okuyucu sitedeki okuyucu.js'i her açılışta yeniden alır) ve Apps Script çözücüsü (sürüm 4) fiyatları yalnızca ürünün kendi fiyat kutusundan okur: Amazon'da `corePriceDisplay_desktop_feature_div` / `corePrice_feature_div` / `apex_desktop` içindeki ödenecek fiyat ve üstü çizili (liste/önerilen) fiyat; Hepsiburada ve n11'de eski fiyat güncel fiyatın kendi kutusunda aranır, başka bir ürünün fiyatını da içeren büyük kutuya çıkılmaz. Sayfadaki öneri, karşılaştırma tablosu ve "birlikte alınanlar" ürünlerinin fiyatları alınmaz (eskiden Amazon'da karşılaştırma tablosundaki başka bir kartın üstü çizili fiyatı eski fiyat sanılabiliyordu). Yapılandırılmış veride `ListPrice` türündeki fiyat eski fiyat sayılır, güncel fiyat sayılmaz.

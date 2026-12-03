@@ -13,7 +13,7 @@ import { Composer, loadFonts, THEMES } from './composer.js';
 import { normalizeImage, blobToBase64, bitmapOf, makeThumb, blobToDataURL, dataURLToBlob, isImageFile } from './img.js';
 import { shareFiles, copyText, copyImage, downloadBlob, canShareFiles } from './share.js';
 
-const APP_VERSION = '1.10.1';
+const APP_VERSION = '1.11.0';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const isTouch = () => matchMedia('(pointer: coarse)').matches;
@@ -80,6 +80,7 @@ function defaultSettings() {
     amazonTag: '', bannerColor: '#0E1A29', exportType: 'image/jpeg', rotateTheme: false, lastTheme: 'steps',
     resolverUrl: '', resolverDraftKey: '', handoffChoice: '', logoPack: 0, waTarget: '', bgFit: 'fit', textSize: 'm', webGemini: 'on', extHint: '',
     geminiChat: { url: '', ad: '' },
+    channelLogo: null, channelLogoSet: false,
     person: [], personGender: 'male', style: null, setupDismissed: false, backupKey: false, recent: [], stores,
   };
 }
@@ -118,7 +119,7 @@ function newPost() {
     mode: 'hybrid', aspect: '1:1', theme: s.rotateTheme ? nextTheme(s.lastTheme) : 'steps',
     useMe: true, search: true, extra: '',
     prod: [], bg: null, bgPrev: [], bgSig: '', bgSource: null, awaiting: 0, webJob: null,
-    pill: '', stock: '', callout: '', badges: true, discBadge: false, oldOnImg: false, mobileStrip: true,
+    pill: '', stock: '', callout: '', badges: true, discBadge: false, oldOnImg: false, mobileStrip: true, channelMark: true,
     capWA: null, capIG: null, grounding: null,
   };
   p.recipe = pickRecipe({ scene: 'auto', kind: 'component', recent: s.recent, gender: s.personGender });
@@ -207,11 +208,12 @@ function scheduleRender() {
 async function renderNow() {
   const p = state.post, s = state.settings, st = curStore();
   const safe = (pr) => Promise.resolve(pr).catch(() => null);
-  const [bg, prod, sq, wd] = await Promise.all([
+  const [bg, prod, sq, wd, ch] = await Promise.all([
     safe(p.bg ? bitmapOf(p.bg) : null), safe(p.prod[0] ? bitmapOf(p.prod[0].blob) : null),
     safe(st?.logoSquare ? bitmapOf(st.logoSquare) : null), safe(st?.logoWide ? bitmapOf(st.logoWide) : null),
+    safe(s.channelLogo ? bitmapOf(s.channelLogo) : null),
   ]);
-  state.composer.render({ bg, prod, post: p, store: st, logos: { square: sq, wide: wd }, settings: s });
+  state.composer.render({ bg, prod, post: p, store: st, logos: { square: sq, wide: wd, channel: ch }, settings: s });
   state.renderVer++;
   updateCaption();
   updateStamp();
@@ -533,6 +535,8 @@ function syncForm() {
   $('#fOldImg').checked = !!p.oldOnImg;
   $('#fMarketImg').checked = p.marketOnImg !== false;
   $('#fStrip').checked = p.mobileStrip !== false;
+  $('#fChannel').checked = p.channelMark !== false;
+  $('#fChannelField').hidden = !state.settings.channelLogo;
   updateTagsCount();
   $('#fExtra').value = p.extra;
   renderStoreChips();
@@ -799,7 +803,7 @@ function handoff({ photos = true } = {}) {
   const hasLogo = photos && p.mode === 'full' && !!store?.logoSquare;
   if (hasLogo) files.push(new File([store.logoSquare], `logo.${ext(store.logoSquare)}`, { type: store.logoSquare.type || 'image/png' }));
   // Fotoğraf gitmiyorsa Gemini ürünü webde bulsun
-  const prompt = buildImagePrompt({ post: p, store, settings: s, recipe: r, scene: r.scene, hasMe, prodCount: prod.length, useSearch: (p.search || !photos) && !prod.length, hasLogo, hasStyle: false, target: 'app' });
+  const prompt = buildImagePrompt({ post: p, store, settings: s, recipe: r, scene: r.scene, hasMe, prodCount: prod.length, useSearch: (p.search || !photos) && !prod.length, hasLogo, hasStyle: false, target: 'app', channelMark: !!s.channelLogo && p.channelMark !== false });
   return { files, prompt, hasMe };
 }
 // Bilgisayarda eklenti varsa görsel, kullanıcının kendi Gemini hesabıyla ayrı bir sekmede arka planda üretilir
@@ -990,7 +994,7 @@ async function generateImageApi({ refine = '', nested = false } = {}) {
   const useSearch = !refine && p.search && p.prod.length === 0;
   const prompt = refine
     ? buildRefinePrompt({ instruction: refine, mode: p.mode, hasMe })
-    : buildImagePrompt({ post: p, store, settings: s, recipe: r, scene: r.scene, hasMe, prodCount: Math.min(6, p.prod.length), useSearch, hasLogo: p.mode === 'full' && !!store?.logoSquare, hasStyle: !!s.style, target: 'api' });
+    : buildImagePrompt({ post: p, store, settings: s, recipe: r, scene: r.scene, hasMe, prodCount: Math.min(6, p.prod.length), useSearch, hasLogo: p.mode === 'full' && !!store?.logoSquare, hasStyle: !!s.style, target: 'api', channelMark: !!s.channelLogo && p.channelMark !== false });
   const ctrl = new AbortController();
   state.abort = ctrl;
   if (!nested) busy(1);
@@ -1584,6 +1588,7 @@ function openSettings(section) {
     : android ? 'Telefonda: Fırsat Okuyucu uygulamasını kur, mağaza uygulamasında Paylaş → Fırsat Okuyucu de.' : 'Bu tarayıcıda okuyucu eklentisi yok.';
   $('#readerStatus').dataset.k = N.hasExtension() ? (N.extAtLeast(N.EXT_LATEST) ? 'ok' : 'warn') : '';
   renderGeminiChat();
+  renderChannelLogo();
   if (!$('#sResolverTry').value && state.post.link) $('#sResolverTry').value = state.post.link;
   if (!$('#resolverStatus').textContent) setResolverStatus(s.resolverUrl ? 'Kayıtlı. Çalıştığını görmek için Dene\'ye bas.' : '');
   renderStoreSettings();
@@ -1754,10 +1759,38 @@ async function exportBackup() {
   }
   const out = {
     app: 'firsat-studyo', v: 1, at: new Date().toISOString(),
-    settings: { ...s, apiKey: s.backupKey ? s.apiKey : '', stores, person: await Promise.all(s.person.map(enc)), style: await enc(s.style) },
+    settings: { ...s, apiKey: s.backupKey ? s.apiKey : '', stores, person: await Promise.all(s.person.map(enc)), style: await enc(s.style), channelLogo: await enc(s.channelLogo) },
   };
   downloadBlob(new Blob([JSON.stringify(out)], { type: 'application/json' }), `${slugify(s.channel || 'firsat', 16)}-studyo-yedek-${new Date().toISOString().slice(0, 10)}.json`);
   toast('Yedek dosyası indirildi.');
+}
+// Kanal logosu (Tekno Yaşam): uygulamayla gelir, bir kez konur; kullanıcı kaldırır ya da değiştirirse ona dokunulmaz
+async function applyChannelLogo() {
+  const s = state.settings;
+  if (s.channelLogo || s.channelLogoSet) return;
+  try {
+    const r = await fetch('./logolar/tekno-yasam.webp');
+    if (!r.ok) return;
+    s.channelLogo = await r.blob();
+  } catch { return; } // çevrimdışı: sonra yeniden denenir
+  s.channelLogoSet = true;
+  saveSettings.flush();
+}
+function renderChannelLogo() {
+  const s = state.settings;
+  const box = $('#channelLogoThumb');
+  box.replaceChildren();
+  if (s.channelLogo) {
+    const im = el('img', { alt: 'Kanal logosu' });
+    im.src = URL.createObjectURL(s.channelLogo);
+    im.onload = () => URL.revokeObjectURL(im.src);
+    box.append(im);
+  }
+  $('#channelLogoInfo').textContent = s.channelLogo
+    ? 'Her paylaşım görselinde fiyat satırının sağında durur. Bir gönderide istemezsen Görsel → Görsel üstü etiketler\'den kapat.'
+    : 'Kanal logosu yok; görsellere logo eklenmiyor.';
+  $('#btnChannelLogoDel').hidden = !s.channelLogo;
+  $('#btnChannelLogo').textContent = s.channelLogo ? 'Logoyu değiştir' : 'Logo yükle';
 }
 // Uygulamayla gelen mağaza logoları: boş yerlere bir kez konur; kullanıcı silerse geri gelmez
 const LOGO_PACK = 1;
@@ -1809,6 +1842,7 @@ async function importBackup(file) {
     }
     s.person = (s.person || []).map(dataURLToBlob).filter(Boolean);
     s.style = dataURLToBlob(s.style);
+    s.channelLogo = dataURLToBlob(s.channelLogo);
     if (!s.apiKey) s.apiKey = state.settings.apiKey;
     state.settings = mergeSettings(s);
     saveSettings.flush();
@@ -2109,6 +2143,7 @@ function bindEvents() {
   bindCheck('#fUseMe', 'useMe');
   bindCheck('#fSearch', 'search');
   bindCheck('#fBadges', 'badges');
+  bindCheck('#fChannel', 'channelMark');
   bindCheck('#fDisc', 'discBadge');
   bindCheck('#fOldImg', 'oldOnImg');
   bindCheck('#fMarketImg', 'marketOnImg');
@@ -2220,6 +2255,22 @@ function bindEvents() {
   $('#btnSpeed').addEventListener('click', speedTest);
   $('#sHandoff').addEventListener('change', (e) => { state.settings.handoffChoice = e.target.value; saveSettings(); });
   $('#sWebGemini').addEventListener('change', (e) => { state.settings.webGemini = e.target.value; saveSettings(); updateEngine(); updateCTA(); updateBgTools(); });
+  $('#btnChannelLogo').addEventListener('click', () => $('#fileChannelLogo').click());
+  $('#fileChannelLogo').addEventListener('change', async (e) => {
+    const f = e.target.files?.[0];
+    e.target.value = '';
+    if (!f || !isImageFile(f)) return;
+    state.settings.channelLogo = f.size > 1500000 ? await normalizeImage(f, { max: 800, keepAlpha: true }) : f;
+    state.settings.channelLogoSet = true;
+    saveSettings(); renderChannelLogo(); syncForm(); renderNow();
+    toast('Kanal logosu değişti.');
+  });
+  $('#btnChannelLogoDel').addEventListener('click', () => {
+    const eski = state.settings.channelLogo;
+    state.settings.channelLogo = null; state.settings.channelLogoSet = true;
+    saveSettings(); renderChannelLogo(); syncForm(); renderNow();
+    toast('Kanal logosu kaldırıldı.', { action: { label: 'Geri al', fn: () => { state.settings.channelLogo = eski; saveSettings(); renderChannelLogo(); syncForm(); renderNow(); } } });
+  });
   $('#btnGeminiChatReset').addEventListener('click', async () => {
     const eski = state.settings.geminiChat;
     // sifir: eklenti eski sohbeti adıyla da aramasın, yeni bir sohbet açsın
@@ -2411,6 +2462,7 @@ function bindEvents() {
 async function init() {
   try { state.settings = mergeSettings(await kvGet('settings')); } catch { state.settings = defaultSettings(); }
   await applyBundledLogos();
+  await applyChannelLogo();
   let draft = null;
   try { draft = await kvGet('draft'); } catch { /* yok */ }
   state.post = draft ? normalizePost(draft) : newPost();

@@ -49,6 +49,8 @@ function designBlock(o) {
   }
   if (post.stock) L.push(`- A bold white sticker with red text: "${trUpper(post.stock)}".`);
   if (post.callout) L.push(`- A yellow rounded ribbon with dark text: "${post.callout}".`);
+  // Kanal logosu sonradan uygulama tarafından sağ alt köşeye konur
+  if (o.channelMark) L.push('- Bottom-right corner: keep a round area about 13% of the image width completely empty (no text, price, pill or sticker); a logo will be placed there afterwards.');
   L.push('Spell every quoted text exactly as written, with correct Turkish characters (ç, ğ, ı, İ, ö, ş, ü). Add no other text, prices or watermarks.');
   return L.join('\n');
 }
