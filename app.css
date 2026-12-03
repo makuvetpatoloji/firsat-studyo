@@ -207,6 +207,10 @@ input[type=color] { width: 100%; height: 46px; padding: 4px; border-radius: var(
 .icon-btn:hover { background: var(--ink-2); border-color: var(--line); }
 .link-btn { border: 0; background: none; color: var(--mute); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; min-height: 42px; padding: 0 4px; }
 .btn-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 14px; }
+.gemini-chat { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line); }
+.gemini-chat .hint { margin: 0; }
+.gemini-chat .btn-row { margin: 8px 0 0; }
+.gemini-chat .btn-row:not(:has(> :not([hidden]))) { display: none; }
 
 /* Çipler */
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }

@@ -350,7 +350,14 @@
             <option value="on">Arka planda oluştur (Chrome eklentisiyle)</option>
             <option value="off">Gemini'yi aç, görseli ben eklerim</option>
           </select>
-          <p class="hint">Eklenti Gemini'yi ayrı bir sekmede açar, istemi gönderir, çıkan görseli buraya getirir. Eklenti 1.2.0 ve üstü gerekir.</p>
+          <p class="hint">Eklenti Gemini'yi ayrı bir sekmede açar, istemi gönderir, çıkan görseli buraya getirir.</p>
+          <div class="gemini-chat">
+            <p class="hint" id="geminiChatInfo" role="status"></p>
+            <div class="btn-row">
+              <a class="btn small" id="btnGeminiChatOpen" target="_blank" rel="noopener" hidden>Sohbeti aç</a>
+              <button class="btn small" type="button" id="btnGeminiChatReset" hidden>Yeni sohbete geç</button>
+            </div>
+          </div>
         </div>
         <div class="field" id="handoffField"><label for="sHandoff">Telefonda, ürün fotoğrafı varken Gemini'ye</label>
           <select id="sHandoff">

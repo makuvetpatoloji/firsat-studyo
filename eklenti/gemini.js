@@ -404,7 +404,7 @@
     if (gecikme) await bekle(gecikme);
     for (let i = 0; i < deneme && !iptal; i++) {
       if (/\/app\/[A-Za-z0-9_-]{6,}/.test(location.pathname)) {
-        await chrome.runtime.sendMessage({ type: 'gemini-sohbet', id: is.id, url: location.href.split('#')[0] }).catch(() => {});
+        await chrome.runtime.sendMessage({ type: 'gemini-sohbet', id: is.id, url: location.href.split('#')[0], adlandi: !!is.adlandi }).catch(() => {});
         return;
       }
       if (i < deneme - 1) await bekle(1000);
@@ -466,6 +466,11 @@
   }
   const blobB64 = (b) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = () => rej(r.error); r.readAsDataURL(b); });
   async function teslimEt(img) {
+    // Sekme kapanmadan sohbete ad ver (Gemini kendi başlığını ilk yanıttan sonra koyar; ondan sonra değiştirilir)
+    if (is.sohbet !== 'ayri' && !is.adlandi && sohbetAdresiMi(location.href)) {
+      ilerleme('ad', `Sohbetin adı "${sohbetBaslik()}" yapılıyor…`);
+      is.adlandi = await adlandir();
+    }
     ilerleme('indiriliyor', 'Görsel uygulamaya aktarılıyor…');
     await sohbetiBildir(0, 1);
     const src = img.currentSrc || img.src;
@@ -480,11 +485,90 @@
     panelYaz('Görsel uygulamaya gönderildi.');
   }
 
+  // ---------- Tek sohbet: Gemini'de "Tekno Yaşam Ürün Görselleri" adlı sohbet
+  const sohbetBaslik = () => (is && is.baslik) || 'Tekno Yaşam Ürün Görselleri';
+  const sohbetAdresiMi = (u) => /^https:\/\/gemini\.google\.com\/(u\/\d+\/)?app\/[A-Za-z0-9_-]{6,}/.test(String(u || ''));
+  const YAN_MENU = 'nav, [role="navigation"], mat-sidenav, side-navigation, side-navigation-v2, bard-sidenav, conversations-list, .conversations-container';
+  // Kenar listesindeki sohbetlerden adı tutanın adresi (liste kapalıysa ya da henüz gelmediyse boş)
+  function adliSohbetBul() {
+    const ad = sohbetBaslik();
+    const a = [...document.querySelectorAll('a[href*="/app/"]')].find((x) => !x.closest('#firsat-gemini') && yazisi(x).split('\n').some((t) => t.trim() === ad));
+    return a && sohbetAdresiMi(a.href) ? a.href.split('#')[0] : '';
+  }
+  // Bu sohbetin adı verilmiş mi: kenar listesindeki kendi satırı (varsa kesin), yoksa üst çubuktaki başlık.
+  // Listedeki başka bir sohbetin aynı adı sayılmaz (ör. "Yeni sohbete geç" sonrası eski sohbet).
+  function adGorunuyor() {
+    const ad = sohbetBaslik();
+    const id = (location.pathname.match(/\/app\/([A-Za-z0-9_-]+)/) || [])[1];
+    const satirlar = id ? [...document.querySelectorAll(`a[href*="/app/${id}"]`)].filter((a) => !a.closest('#firsat-gemini')) : [];
+    if (satirlar.length) return satirlar.some((a) => yazisi(a).split('\n').some((t) => t.trim() === ad));
+    return [...document.querySelectorAll('a, span, div, h1, h2, button')].some((e) => !e.closest(`#firsat-gemini, input-area-v2, model-response, user-query, ${YAN_MENU}`) && e.childElementCount === 0 && yazisi(e) === ad && gorunur(e));
+  }
+  async function escape() {
+    const a = document.activeElement && document.activeElement !== document.body ? document.activeElement : document.body;
+    a.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, which: 27, bubbles: true, cancelable: true }));
+    await bekle(300);
+  }
+  // Gemini'nin "Yeniden adlandır" akışı: sohbet işlemleri menüsü → Yeniden adlandır → ad kutusu → onay.
+  // Yalnızca bu adımlara dokunur; Sil, Paylaş gibi öğelere asla basmaz. Bulamazsa bırakır, sonraki işte yeniden dener.
+  async function adlandir() {
+    const ad = sohbetBaslik();
+    try {
+      if (adGorunuyor()) return true;
+      const etiket = /sohbet işlemleri|sohbet seçenekleri|conversation actions|chat actions|more options for this chat/i;
+      let menu = [...document.querySelectorAll('button[aria-label]')].find((b) => gorunur(b) && etiket.test(b.getAttribute('aria-label')) && !b.closest(YAN_MENU));
+      if (!menu) {
+        // Üst çubukta yoksa kenar listesinde bu sohbetin satırındaki seçenekler düğmesi
+        const id = (location.pathname.match(/\/app\/([A-Za-z0-9_-]+)/) || [])[1];
+        const satir = id && [...document.querySelectorAll(`a[href*="/app/${id}"]`)].map((a) => a.closest('li, [role="listitem"], .conversation-items-container, .conversation') || a.parentElement).find(Boolean);
+        menu = satir && [...satir.querySelectorAll('button[aria-label]')].find((b) => /seçenek|options|işlem|actions|menü|menu/i.test(b.getAttribute('aria-label')));
+      }
+      if (!menu) { kayit.push('ad: menü yok'); return false; }
+      menu.click(); await bekle(700);
+      const oge = [...document.querySelectorAll('[role="menuitem"], .cdk-overlay-pane button')].find((b) => gorunur(b) && /^(yeniden adlandır|rename)$/i.test(yazisi(b)));
+      if (!oge) { kayit.push('ad: yeniden adlandır yok'); await escape(); return false; }
+      oge.click(); await bekle(800);
+      const giris = [...document.querySelectorAll('mat-dialog-container input, [role="dialog"] input, .cdk-overlay-pane input, input:focus, [contenteditable="true"]:focus')]
+        .find((i) => gorunur(i) && !i.closest('#firsat-gemini, input-area-v2, rich-textarea'));
+      if (!giris) { kayit.push('ad: kutu yok'); await escape(); return false; }
+      giris.focus();
+      if (giris.tagName === 'INPUT') {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(giris, ad);
+        giris.dispatchEvent(new Event('input', { bubbles: true }));
+      } else { hepsiniSec(giris); document.execCommand('insertText', false, ad); }
+      await bekle(300);
+      const kap = giris.closest('mat-dialog-container, [role="dialog"], .cdk-overlay-pane') || document;
+      const onay = [...kap.querySelectorAll('button')].find((b) => gorunur(b) && etkin(b) && /^(yeniden adlandır|kaydet|rename|save|tamam|ok)$/i.test(yazisi(b)));
+      if (onay) onay.click();
+      else giris.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }));
+      for (let i = 0; i < 8 && !adGorunuyor(); i++) await bekle(300);
+      const oldu = adGorunuyor();
+      kayit.push(`ad: ${oldu ? 'verildi' : 'doğrulanamadı'}`);
+      return oldu;
+    } catch (e) {
+      kayit.push('ad: hata');
+      try { await escape(); } catch (x) { /* yok */ }
+      return false;
+    }
+  }
+
   // Aynı sohbette önceki ürünlerin görselleri de durur: Gemini yalnızca bu mesaja baksın
   const ORTAK_ONEK = 'NEW, SEPARATE REQUEST: use only the instructions and photos in this message. Ignore all earlier messages and images in this chat.';
   async function calistir() {
     panelYaz('Gemini hazırlanıyor…');
     await editorHazir(45000);
+    if (is.sohbet === 'yeni' && is.adAra !== false && !sohbetAdresiMi(location.href)) {
+      // Eklenti ya da uygulama sohbetin adresini unuttuysa: kenar listesinde adıyla ara (liste geç gelebilir)
+      let bulunan = '';
+      for (let i = 0; i < 6 && !bulunan; i++) { bulunan = adliSohbetBul(); if (!bulunan) await bekle(500); }
+      if (bulunan) {
+        kayit.push('adlı sohbet bulundu');
+        panelYaz(`"${sohbetBaslik()}" sohbeti açılıyor…`);
+        await chrome.runtime.sendMessage({ type: 'gemini-sohbet-bulundu', id: is.id, url: bulunan }).catch(() => {});
+        location.assign(bulunan);
+        throw new IsHatasi('yonlendi', '');
+      }
+    }
     if (is.arac !== false) {
       ilerleme('arac', 'Görsel oluşturma aracı seçiliyor…');
       if (!(await gorselAraci())) kayit.push('araç seçilemedi');
@@ -515,6 +599,7 @@
       await calistir();
     } catch (e) {
       const kod = (e && e.kod) || 'hata';
+      if (kod === 'yonlendi') return; // adlı sohbete geçildi; yeni sayfadaki betik işi sürdürür
       if (kod === 'iptal') { panelYaz('Durduruldu.'); return; }
       panelYaz(`${e.message || e} Bu sekmede kendin devam edebilirsin; görsel çıkınca kendiliğinden uygulamaya gider.`, true);
       durum('hata', { kod, metin: e.message || String(e), teshis: teshis() });

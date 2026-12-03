@@ -22,7 +22,8 @@ chrome.runtime.onMessage.addListener((msg, sender, send) => {
         else if (msg.type === 'gemini-durdur') { await gBitir(tabId, { hata: 'iptal', metin: 'Gemini sekmesinden durduruldu.' }); send({ sonuc: true }); }
         else if (msg.type === 'gemini-gorsel') send({ sonuc: await gGorselUrl(tabId, msg.urls || []) });
         else if (msg.type === 'gemini-gorsel-veri') { await gTeslim(tabId, { b64: String(msg.b64 || ''), mime: msg.mime }); send({ sonuc: true }); }
-        else if (msg.type === 'gemini-sohbet') { await gSohbetKaydet(tabId, msg.url); send({ sonuc: true }); }
+        else if (msg.type === 'gemini-sohbet') { await gSohbetKaydet(tabId, msg.url, !!msg.adlandi); send({ sonuc: true }); }
+        else if (msg.type === 'gemini-sohbet-bulundu') { await gSohbetBulundu(tabId, msg.url); send({ sonuc: true }); }
         else send({ hata: 'Bilinmeyen istek' });
         return;
       }
@@ -36,6 +37,7 @@ chrome.runtime.onMessage.addListener((msg, sender, send) => {
       else if (msg.type === 'gemini-olustur') send({ sonuc: await geminiBaslat(msg.veri || {}, sender) });
       else if (msg.type === 'gemini-iptal') { const b = await gIsBulId(String((msg.veri || {}).id || '')); if (b) await gBitir(b.tabId, { hata: 'iptal', metin: 'İptal edildi.', sessiz: true }); send({ sonuc: true }); }
       else if (msg.type === 'gemini-sonuc-al') { const id = String((msg.veri || {}).id || ''); const r = await chrome.storage.session.get('gs_' + id); send({ sonuc: r['gs_' + id] || null }); }
+      else if (msg.type === 'gemini-sohbet-sifirla') { await chrome.storage.local.remove([SOHBET, SOHBET_AD]); send({ sonuc: true }); }
       else if (msg.type === 'gemini-alindi') { await chrome.storage.session.remove('gs_' + String((msg.veri || {}).id || '')); send({ sonuc: true }); }
       else if (msg.type === 'oku') send({ sonuc: await linkOku(String(msg.url || '')) });
       else if (msg.type === 'gorsel') send({ sonuc: await gorselGetir(String(msg.url || '')) });
@@ -203,15 +205,32 @@ async function waGonder(v) {
 // Bütün görseller tek bir Gemini sohbetine yazılır: ilk işin sohbet adresi saklanır, sonraki işler o sohbeti açar.
 const GEMINI_URL = 'https://gemini.google.com/app';
 const SOHBET = 'geminiSohbet';
+const SOHBET_AD = 'geminiSohbetAdli'; // adı verilmiş sohbetin adresi
+const SOHBET_BASLIK = 'Tekno Yaşam Ürün Görselleri';
 function sohbetAdresi(u) {
   const s = String(u || '').split('#')[0];
   return /^https:\/\/gemini\.google\.com\/(u\/\d+\/)?app\/[A-Za-z0-9_-]{6,}(\?[^\s]*)?$/.test(s) ? s : '';
 }
-async function gSohbetKaydet(tabId, url) {
+// Sohbetin adresi eklentide ve uygulamada saklanır: eklenti yeniden kurulsa da uygulama aynı sohbeti söyler
+async function gSohbetKaydet(tabId, url, adlandi) {
   const k = await gIsOku(tabId);
   const u = sohbetAdresi(url);
   if (!k || !u || k.is.sohbet === 'ayri') return;
-  await chrome.storage.local.set({ [SOHBET]: u });
+  const yaz = { [SOHBET]: u };
+  if (adlandi) yaz[SOHBET_AD] = u;
+  await chrome.storage.local.set(yaz);
+  const adli = adlandi || (await chrome.storage.local.get(SOHBET_AD))[SOHBET_AD] === u;
+  await uygulamayaIlet(k, { tip: 'gemini-sohbet', url: u, ad: adli ? SOHBET_BASLIK : '' });
+}
+// Adres bilinmiyordu, içerik betiği sohbeti adıyla kenar listesinde buldu: iş o sohbette sürer
+async function gSohbetBulundu(tabId, url) {
+  const k = await gIsOku(tabId);
+  const u = sohbetAdresi(url);
+  if (!k || !u) return;
+  k.is.sohbet = 'ortak'; k.is.adlandi = true;
+  await gIsYaz(tabId, k);
+  await chrome.storage.local.set({ [SOHBET]: u, [SOHBET_AD]: u });
+  await uygulamayaIlet(k, { tip: 'gemini-sohbet', url: u, ad: SOHBET_BASLIK });
 }
 async function gIsleri() {
   const hepsi = await chrome.storage.session.get(null);
@@ -249,8 +268,14 @@ async function geminiBaslat(v, sender) {
     if (kayit.durum === 'elle' || Date.now() - (kayit.at || 0) > 6 * 60000) await gBitir(tabId, { sessiz: true, uygulamaKalsin: true });
     else mesgul = true;
   }
-  const kayitli = sohbetAdresi((await chrome.storage.local.get(SOHBET))[SOHBET]);
+  // Önce uygulamanın sakladığı sohbet (eklenti yeniden kurulsa da kalır), yoksa eklentininki
+  const yerel = await chrome.storage.local.get([SOHBET, SOHBET_AD]);
+  const uygulama = v.sohbet && typeof v.sohbet === 'object' ? v.sohbet : {};
+  const kayitli = sohbetAdresi(uygulama.url) || sohbetAdresi(yerel[SOHBET]);
   is.sohbet = mesgul ? 'ayri' : kayitli ? 'ortak' : 'yeni';
+  is.baslik = SOHBET_BASLIK;
+  is.adAra = !uygulama.sifir; // kullanıcı "Yeni sohbete geç" dediyse eski sohbet adıyla aranmaz
+  is.adlandi = !!kayitli && ((sohbetAdresi(uygulama.url) === kayitli && uygulama.ad === SOHBET_BASLIK) || yerel[SOHBET_AD] === kayitli);
   const adres = is.sohbet === 'ortak' ? kayitli : GEMINI_URL;
   // Uygulamanın penceresi normal bir Chrome penceresiyse yanına, değilse (kurulu uygulama penceresi) son normal pencereye
   let windowId, index;

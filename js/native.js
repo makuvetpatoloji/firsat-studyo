@@ -10,7 +10,7 @@ export class ReaderError extends Error {
 export const extVersion = () => document.documentElement.dataset.firsatOkuyucu || '';
 export const hasExtension = () => !!extVersion();
 // İndirme sayfasındaki zip'in sürümü
-export const EXT_LATEST = '1.3.2';
+export const EXT_LATEST = '1.4.0';
 // Gemini web üzerinden arka planda görsel üretimi 1.2.0 ile geldi
 export const extCanGemini = () => hasExtension() && extAtLeast('1.2.0');
 export function extAtLeast(min) {
@@ -65,11 +65,16 @@ window.addEventListener('message', (ev) => {
   for (const fn of olayDinleyicileri) { try { fn(d); } catch (e) { console.warn(e); } }
 });
 export function onExtEvent(fn) { olayDinleyicileri.add(fn); return () => olayDinleyicileri.delete(fn); }
-export async function extGeminiStart({ id, prompt, files }) {
+// sohbet: { url, ad } — görsellerin yazıldığı tek Gemini sohbeti (uygulamada saklanır, eklenti yeniden kurulsa da kalır)
+export async function extGeminiStart({ id, prompt, files, sohbet }) {
   const gorseller = [];
   for (const f of files) gorseller.push({ b64: await blobToBase64(f), mime: f.type || 'image/jpeg', ad: f.name });
-  return extRequest('gemini-olustur', '', { timeout: 20000, veri: { id, prompt, gorseller } });
+  return extRequest('gemini-olustur', '', { timeout: 20000, veri: { id, prompt, gorseller, sohbet: sohbet || null } });
 }
+// Eklentinin hatırladığı sohbeti unutturur: sonraki görsel yeni (adlı) bir sohbette oluşur
+export const extGeminiChatReset = () => extRequest('gemini-sohbet-sifirla', '', { timeout: 6000 }).catch(() => {});
+export const GEMINI_CHAT_TITLE = 'Tekno Yaşam Ürün Görselleri';
+export const isGeminiChatUrl = (u) => /^https:\/\/gemini\.google\.com\/(u\/\d+\/)?app\/[A-Za-z0-9_-]{6,}(\?[^\s]*)?$/.test(String(u || ''));
 export const extGeminiCancel = (id) => extRequest('gemini-iptal', '', { timeout: 6000, veri: { id } }).catch(() => {});
 export async function extGeminiResult(id) {
   const r = await extRequest('gemini-sonuc-al', '', { timeout: 8000, veri: { id } });

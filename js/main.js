@@ -13,7 +13,7 @@ import { Composer, loadFonts, THEMES } from './composer.js';
 import { normalizeImage, blobToBase64, bitmapOf, makeThumb, blobToDataURL, dataURLToBlob, isImageFile } from './img.js';
 import { shareFiles, copyText, copyImage, downloadBlob, canShareFiles } from './share.js';
 
-const APP_VERSION = '1.9.3';
+const APP_VERSION = '1.10.0';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const isTouch = () => matchMedia('(pointer: coarse)').matches;
@@ -79,6 +79,7 @@ function defaultSettings() {
     igHashtags: '#teknoyaşam #fırsat #indirim #teknoloji #oyunbilgisayarı',
     amazonTag: '', bannerColor: '#0E1A29', exportType: 'image/jpeg', rotateTheme: false, lastTheme: 'steps',
     resolverUrl: '', resolverDraftKey: '', handoffChoice: '', logoPack: 0, waTarget: '', bgFit: 'fit', textSize: 'm', webGemini: 'on', extHint: '',
+    geminiChat: { url: '', ad: '' },
     person: [], personGender: 'male', style: null, setupDismissed: false, backupKey: false, recent: [], stores,
   };
 }
@@ -466,6 +467,17 @@ function updateSources() {
   if (g.html) { const f = el('iframe', { sandbox: 'allow-popups allow-popups-to-escape-sandbox', title: 'Google arama önerileri' }); f.srcdoc = g.html; kids.push(f); }
   box.replaceChildren(...kids);
 }
+// Ayarlar: görsellerin yazıldığı Gemini sohbeti
+function renderGeminiChat() {
+  const c = state.settings.geminiChat || {};
+  const ok = N.isGeminiChatUrl(c.url);
+  $('#geminiChatInfo').textContent = ok
+    ? `Görseller Gemini'de "${c.ad || N.GEMINI_CHAT_TITLE}" sohbetinde oluşuyor.${c.ad ? '' : ' Sohbetin adı bir sonraki görselde verilecek.'}`
+    : `İlk görselde Gemini'de "${N.GEMINI_CHAT_TITLE}" adlı bir sohbet açılır; sonraki bütün görseller oraya yazılır.`;
+  $('#btnGeminiChatOpen').hidden = !ok;
+  if (ok) $('#btnGeminiChatOpen').href = c.url;
+  $('#btnGeminiChatReset').hidden = !ok;
+}
 // Eklentinin yeni sürümü çıktıysa bilgisayarda bir kez söyle
 function extUpdateHint() {
   const s = state.settings;
@@ -805,7 +817,7 @@ async function generateWeb({ refine = '' } = {}) {
   busy(1);
   showGen(refine ? 'Gemini düzeltmeyi uyguluyor… (arka planda, Gemini hesabınla)' : 'Gemini görseli çiziyor… (arka planda, Gemini hesabınla; genelde 20–60 sn)', true);
   try {
-    await N.extGeminiStart({ id, prompt, files: small });
+    await N.extGeminiStart({ id, prompt, files: small, sohbet: s.geminiChat });
     if (!refine) consumeRecipe();
     return true;
   } catch (e) {
@@ -836,6 +848,14 @@ async function receiveWebImage(id, blob) {
 function onWebEvent(d) {
   const job = state.webJob;
   if (d.olay === 'gemini-sonuc') { receiveWebImage(d.id, N.b64Blob(d.b64, d.mime)); return; }
+  // Görsellerin yazıldığı tek Gemini sohbeti: uygulamada da sakla (eklenti yeniden kurulsa da aynı sohbete yazılır)
+  if (d.olay === 'gemini-sohbet') {
+    if (!N.isGeminiChatUrl(d.url)) return;
+    const c = state.settings.geminiChat || {};
+    const ad = d.ad === N.GEMINI_CHAT_TITLE ? d.ad : (c.url === d.url ? c.ad || '' : '');
+    if (c.url !== d.url || c.ad !== ad) { state.settings.geminiChat = { url: d.url, ad }; saveSettings(); renderGeminiChat(); }
+    return;
+  }
   if (!job || d.id !== job.id) return;
   if (d.olay === 'gemini-ilerleme') { if (d.metin) showGen(d.metin, true); return; }
   if (d.olay !== 'gemini-hata') return;
@@ -1541,6 +1561,7 @@ function openSettings(section) {
       : `Eklentinin yeni sürümü var (${N.EXT_LATEST}, sende ${N.extVersion()}): zip'i indir, eski klasörün üstüne çıkar, chrome://extensions'ta eklentinin yenile (↻) düğmesine bas.`)
     : android ? 'Telefonda: Fırsat Okuyucu uygulamasını kur, mağaza uygulamasında Paylaş → Fırsat Okuyucu de.' : 'Bu tarayıcıda okuyucu eklentisi yok.';
   $('#readerStatus').dataset.k = N.hasExtension() ? (N.extAtLeast(N.EXT_LATEST) ? 'ok' : 'warn') : '';
+  renderGeminiChat();
   if (!$('#sResolverTry').value && state.post.link) $('#sResolverTry').value = state.post.link;
   if (!$('#resolverStatus').textContent) setResolverStatus(s.resolverUrl ? 'Kayıtlı. Çalıştığını görmek için Dene\'ye bas.' : '');
   renderStoreSettings();
@@ -2177,6 +2198,14 @@ function bindEvents() {
   $('#btnSpeed').addEventListener('click', speedTest);
   $('#sHandoff').addEventListener('change', (e) => { state.settings.handoffChoice = e.target.value; saveSettings(); });
   $('#sWebGemini').addEventListener('change', (e) => { state.settings.webGemini = e.target.value; saveSettings(); updateEngine(); updateCTA(); updateBgTools(); });
+  $('#btnGeminiChatReset').addEventListener('click', async () => {
+    const eski = state.settings.geminiChat;
+    // sifir: eklenti eski sohbeti adıyla da aramasın, yeni bir sohbet açsın
+    state.settings.geminiChat = { url: '', ad: '', sifir: true };
+    saveSettings(); renderGeminiChat();
+    await N.extGeminiChatReset();
+    toast(`Sonraki görsel yeni bir "${N.GEMINI_CHAT_TITLE}" sohbetinde oluşacak. Eski sohbet Gemini'de duruyor.`, { timeout: 6000, action: { label: 'Geri al', fn: () => { state.settings.geminiChat = eski; saveSettings(); renderGeminiChat(); } } });
+  });
   $('#sWaTarget').addEventListener('change', (e) => { state.settings.waTarget = e.target.value; saveSettings(); });
   $('#sSize').addEventListener('change', (e) => { state.settings.imageSize = e.target.value; saveSettings(); });
   $('#sResolver').addEventListener('change', (e) => setResolver(e.target.value));
