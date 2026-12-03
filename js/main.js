@@ -1,4 +1,5 @@
 // Tekno Yaşam — Fırsat Stüdyosu: ana modül
+import { setupSlideTabs } from './tabs.js';
 import { kvGet, kvSet, histPut, histAll, histDel, histPrune, sharedTake } from './db.js';
 import { STORE_ORDER, STORE_DEFAULTS, SUPPORT_DEFAULT, SUPPORT_MOBILE_DEFAULT, detectStore, isGoogleUrl, convertAffiliate, affiliateStatus } from './stores.js';
 import { parsePrice, fmtPrice, discount, LABELS, autoLabel, splitTitle, guessKind, extractUrl, cleanShareText, nameFromUrl, cleanPageTitle, isProductUrl, uid, debounce, str, slugify, fmtDate, pillText, trLower } from './format.js';
@@ -12,7 +13,7 @@ import { Composer, loadFonts, THEMES } from './composer.js';
 import { normalizeImage, blobToBase64, bitmapOf, makeThumb, blobToDataURL, dataURLToBlob, isImageFile } from './img.js';
 import { shareFiles, copyText, copyImage, downloadBlob, canShareFiles } from './share.js';
 
-const APP_VERSION = '1.7.1';
+const APP_VERSION = '1.8.0';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const isTouch = () => matchMedia('(pointer: coarse)').matches;
@@ -384,7 +385,10 @@ function updateEngine() {
   $('#btnGenText').textContent = app && !web ? "Gemini'de oluştur" : 'Görsel oluştur';
   $('#btnRefs').hidden = !(app && !isTouch() && !web);
   $('#sWebGemini').value = s.webGemini || 'on';
-  $('#webGeminiField').hidden = isTouch();
+  // Bu cihazda ya da bu modda işe yaramayan ayarlar görünmesin
+  $('#webGeminiField').hidden = isTouch() || !app;
+  $('#handoffField').hidden = !isTouch() || !app;
+  $('#styleField').hidden = app;
   $('#btnCopyImg').hidden = isTouch();
   $('#engineHint').textContent = app
     ? (web
@@ -1462,9 +1466,18 @@ function openSettings(section) {
   renderStoreSettings();
   setConn(s.apiKey ? (s.modelsAt ? `Bağlı. Modeller ${fmtDate(s.modelsAt)} tarihinde güncellendi.` : 'Anahtar kayıtlı. Modelleri getirmek için Bağlan\'a bas.') : '');
   $('#appInfo').textContent = `Sürüm ${APP_VERSION}. ${isStandalone() ? 'Yüklü uygulama olarak çalışıyor.' : 'Tarayıcıda çalışıyor; üstteki "Uygulamayı yükle" ile kurabilirsin.'}`;
+  $('#waTargetField').hidden = isTouch();
   const dlg = $('#dlgSettings');
   if (!dlg.open) dlg.showModal();
-  if (section) requestAnimationFrame(() => $(`#set-${section}`)?.scrollIntoView({ block: 'start' }));
+  // İstenen bölüm hangi sekmedeyse onu aç; "Gelişmiş" gibi kapalı bir bölmedeyse bölmeyi de aç
+  const target = section ? $(`#set-${section}`) : null;
+  const tab = (target && state.setTabs.paneOf(target)) || state.settingsTab || 'gorsel';
+  requestAnimationFrame(() => {
+    state.setTabs.go(tab, { smooth: false });
+    if (!target) return;
+    for (let d = target.parentElement?.closest('details'); d; d = d.parentElement?.closest('details')) d.open = true;
+    requestAnimationFrame(() => target.scrollIntoView({ block: 'start', inline: 'nearest' }));
+  });
 }
 function setResolverStatus(text, kind = '') {
   const n = $('#resolverStatus');
@@ -1809,6 +1822,7 @@ function bindEvents() {
   // Üst çubuk
   $('#btnNew').addEventListener('click', newPostFlow);
   $('#btnHistory').addEventListener('click', openHistory);
+  state.setTabs = setupSlideTabs({ tablist: $('#setTabs'), track: $('#setTrack'), onChange: (t) => { state.settingsTab = t; } });
   $('#btnSettings').addEventListener('click', () => openSettings());
   $$('[data-open-settings]').forEach((b) => b.addEventListener('click', () => openSettings(b.dataset.openSettings)));
   $('#btnSetupLater').addEventListener('click', () => { state.settings.setupDismissed = true; saveSettings(); updateSetupCard(); });

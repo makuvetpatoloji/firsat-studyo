@@ -168,7 +168,7 @@
       <div class="field">
         <span class="label" id="lblEngine">Görseli kim çizsin</span>
         <div class="seg" id="engineSeg" role="radiogroup" aria-labelledby="lblEngine">
-          <button type="button" role="radio" data-v="app">Gemini uygulaması</button>
+          <button type="button" role="radio" data-v="app">Gemini hesabım</button>
           <button type="button" role="radio" data-v="api">Otomatik (API)</button>
         </div>
         <p class="hint" id="engineHint"></p>
@@ -316,183 +316,231 @@
   <button class="btn primary big" data-action="primary" type="button"><svg class="ic" aria-hidden="true"><use href="#i-bolt"/></svg><span class="cta-text">Tek tıkla hazırla</span></button>
 </div>
 
-<dialog id="dlgSettings" class="sheet" aria-labelledby="hSettings">
+<dialog id="dlgSettings" class="sheet settings" aria-labelledby="hSettings">
   <header class="sheet-head">
     <h2 id="hSettings">Ayarlar</h2>
     <button class="icon-btn" type="button" data-close aria-label="Kapat"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button>
   </header>
-  <div class="sheet-body">
-    <section class="set" id="set-engine">
-      <h3>Görsel üretimi</h3>
-      <div class="seg" id="sEngineSeg" role="radiogroup" aria-label="Görsel üretimi">
-        <button type="button" role="radio" data-v="app">Gemini uygulaması</button>
-        <button type="button" role="radio" data-v="api">Gemini API</button>
-      </div>
-      <p class="hint">Gemini uygulaması: kendi Gemini hesabınla, ek ücret yok (ücretsiz hesapta da çalışır, Plus'ta günlük sınır daha yüksek); uygulama istemi ve referansları Gemini'ye gönderir, çıkan görseli Paylaş ile geri alırsın. Gemini API: tamamen otomatik, ama görsel üretimi için AI Studio'da faturalandırma gerekir (görsel başına ücret).</p>
-      <div class="field" id="webGeminiField"><label for="sWebGemini">Bilgisayarda Gemini görseli</label>
-        <select id="sWebGemini">
-          <option value="on">Arka planda oluştur (Chrome eklentisiyle, Gemini hesabınla)</option>
-          <option value="off">Gemini'yi aç, görseli ben eklerim</option>
-        </select>
-        <p class="hint">Arka planda: uygulama, Chrome'da giriş yaptığın Gemini'de ayrı bir sekme açar, istemi ve referansları gönderir, çıkan görseli buraya getirip sekmeyi kapatır. Eklenti 1.2.0 ve üstü gerekir.</p>
-      </div>
-      <div class="field"><label for="sHandoff">Telefonda ürün fotoğrafı varken Gemini'ye</label>
-        <select id="sHandoff">
-          <option value="">Her seferinde sor</option>
-          <option value="photos">Fotoğraflarla gönder (istemi yapıştırırım)</option>
-          <option value="text">Fotoğrafsız gönder (istem kendiliğinden gitsin)</option>
-        </select>
-      </div>
-    </section>
+  <div class="tabs" role="tablist" aria-label="Ayar bölümleri" id="setTabs">
+    <span class="tabs-ink" aria-hidden="true"></span>
+    <button type="button" role="tab" id="tab-gorsel" aria-controls="pane-gorsel" data-tab="gorsel">Görsel</button>
+    <button type="button" role="tab" id="tab-metin" aria-controls="pane-metin" data-tab="metin">Metin</button>
+    <button type="button" role="tab" id="tab-magaza" aria-controls="pane-magaza" data-tab="magaza">Mağazalar</button>
+    <button type="button" role="tab" id="tab-kurulum" aria-controls="pane-kurulum" data-tab="kurulum">Kurulum</button>
+    <button type="button" role="tab" id="tab-api" aria-controls="pane-api" data-tab="api">Gemini API</button>
+    <button type="button" role="tab" id="tab-uygulama" aria-controls="pane-uygulama" data-tab="uygulama">Uygulama</button>
+  </div>
+  <div class="tab-track" id="setTrack">
 
-    <section class="set" id="set-me">
-      <h3>Görseldeki kişi</h3>
-      <p class="hint">Kişiyi Gemini oluşturur; her paylaşımda saç, yaş, gözlük gibi görünüşü değişir ki görseller birbirine benzemesin.</p>
-      <div class="field"><label for="sPersonGender">Kimler görünsün</label>
-        <select id="sPersonGender"><option value="male">Erkek</option><option value="female">Kadın</option><option value="mixed">Karışık</option></select>
-      </div>
-      <h4>Sabit kişi (isteğe bağlı)</h4>
-      <p class="hint">Hep aynı kişi görünsün istersen beğendiğin bir görseldeki kişiyi buraya ekle; Gemini'ye referans olarak gönderilir. Boş bırakırsan her seferinde yeni biri oluşturulur.</p>
-      <div class="thumbs" id="personThumbs"></div>
-      <input type="file" id="filePerson" accept="image/*" multiple hidden>
-      <h4>Stil örneği (isteğe bağlı)</h4>
-      <p class="hint">Yalnızca API modunda kullanılır: eski bir görselinin renk tonuna benzetir. Çeşitlilik istiyorsan boş bırak.</p>
-      <div class="thumbs" id="styleThumbs"></div>
-      <input type="file" id="fileStyle" accept="image/*" hidden>
-    </section>
+    <div class="tab-pane" role="tabpanel" id="pane-gorsel" aria-labelledby="tab-gorsel">
+      <p class="pane-lead">Görseli kimin çizeceği, görselde kimin görüneceği ve görselin görünüşü.</p>
+      <section class="set" id="set-engine">
+        <h3>Görseli kim çizsin?</h3>
+        <div class="seg" id="sEngineSeg" role="radiogroup" aria-label="Görseli kim çizsin">
+          <button type="button" role="radio" data-v="app">Gemini hesabım</button>
+          <button type="button" role="radio" data-v="api">Otomatik (API)</button>
+        </div>
+        <p class="hint">Gemini hesabım: ek ücret yok, ücretsiz hesapta da çalışır. Otomatik (API): her şey kendiliğinden olur ama görsel başına ücretlidir (AI Studio faturalandırması).</p>
+        <div class="field" id="webGeminiField"><label for="sWebGemini">Bilgisayarda</label>
+          <select id="sWebGemini">
+            <option value="on">Arka planda oluştur (Chrome eklentisiyle)</option>
+            <option value="off">Gemini'yi aç, görseli ben eklerim</option>
+          </select>
+          <p class="hint">Eklenti Gemini'yi ayrı bir sekmede açar, istemi gönderir, çıkan görseli buraya getirir. Eklenti 1.2.0 ve üstü gerekir.</p>
+        </div>
+        <div class="field" id="handoffField"><label for="sHandoff">Telefonda, ürün fotoğrafı varken Gemini'ye</label>
+          <select id="sHandoff">
+            <option value="">Her seferinde sor</option>
+            <option value="photos">Fotoğraflarla gönder (istemi yapıştırırım)</option>
+            <option value="text">Fotoğrafsız gönder (istem kendiliğinden gitsin)</option>
+          </select>
+        </div>
+      </section>
 
-    <section class="set" id="set-gemini">
-      <h3>Gemini API anahtarı (isteğe bağlı)</h3>
-      <p class="hint">Linkten doldurma, yorum önerisi ve başlık kısaltma için. Anahtarı <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a>'dan ücretsiz alırsın; bu metin özellikleri ücretsiz katmanda çalışır. Anahtar yalnızca bu cihazda saklanır.</p>
-      <div class="field">
-        <label for="sKey">API anahtarı</label>
-        <div class="input-row">
-          <input id="sKey" type="password" autocomplete="off" spellcheck="false" placeholder="AIza…">
-          <button class="btn strong" id="btnConnect" type="button">Bağlan</button>
+      <section class="set" id="set-me">
+        <h3>Görseldeki kişi</h3>
+        <div class="field"><label for="sPersonGender">Kimler görünsün</label>
+          <select id="sPersonGender"><option value="male">Erkek</option><option value="female">Kadın</option><option value="mixed">Karışık</option></select>
         </div>
-        <p class="hint" id="connStatus" role="status"></p>
-      </div>
-      <div class="grid-2">
-        <div class="field"><label for="sTxtModel">Metin modeli</label><select id="sTxtModel"></select></div>
-        <div class="field"><label for="sImgModel">Görsel modeli (API modu)</label><select id="sImgModel"></select></div>
-      </div>
-      <div class="field">
-        <button class="btn" id="btnSpeed" type="button">Hız testi</button>
-        <span class="hint-inline">Modellerin yanıt süresini ölçer, yavaşsa en hızlısını seçer.</span>
-        <pre class="trace" id="speedOut" hidden></pre>
-      </div>
-      <div class="field"><label for="sSize">Görsel çözünürlüğü (API modu)</label>
-        <select id="sSize"><option value="1K">1K, hızlı</option><option value="2K">2K, önerilen</option><option value="4K">4K, en net</option></select>
-      </div>
-    </section>
+        <p class="hint">Kişiyi Gemini oluşturur; saç, yaş, gözlük gibi görünüşü her paylaşımda değişir ki görseller birbirine benzemesin.</p>
+        <h4>Sabit kişi <span class="opt">isteğe bağlı</span></h4>
+        <p class="hint">Hep aynı kişi görünsün istersen beğendiğin bir görseldeki kişiyi ekle; boş bırakırsan her seferinde yeni biri oluşturulur.</p>
+        <div class="thumbs" id="personThumbs"></div>
+        <input type="file" id="filePerson" accept="image/*" multiple hidden>
+        <div id="styleField">
+          <h4>Stil örneği <span class="opt">isteğe bağlı</span></h4>
+          <p class="hint">Eski bir görselinin renk tonuna benzetir. Çeşitlilik istiyorsan boş bırak.</p>
+          <div class="thumbs" id="styleThumbs"></div>
+          <input type="file" id="fileStyle" accept="image/*" hidden>
+        </div>
+      </section>
 
-    <section class="set" id="set-reader">
-      <h3>Kısa link okuyucu ve WhatsApp Web</h3>
-      <p class="hint">Kısa linkleri (app.hb.biz, amzn.eu, sl.n11.com) senin cihazında, gerçek bir tarayıcı gibi açar; ürün adını, fiyatı ve fotoğrafı okur. Hepsiburada gibi sunucudan gelen okumaları engelleyen mağazalarda da çalışır.</p>
-      <p class="hint" id="readerStatus" role="status"></p>
-      <div class="reader-grid">
-        <div class="reader-card">
-          <h4>Android telefon</h4>
-          <a class="btn strong" href="./indir/firsat-okuyucu.apk" download>Fırsat Okuyucu'yu indir (APK)</a>
-          <ol class="steps">
-            <li>İndirilen dosyayı aç. "Bilinmeyen uygulamalar" izni sorarsa Chrome'a izin ver → Yükle.</li>
-            <li>Mağaza uygulamasında ürünü aç → Paylaş → <b>Fırsat Okuyucu</b>.</li>
-            <li>Birkaç saniye içinde Fırsat Stüdyosu ad, fiyat ve fotoğrafla açılır.</li>
-          </ol>
+      <section class="set" id="set-look">
+        <h3>Görünüm</h3>
+        <div class="grid-2">
+          <div class="field"><label for="sBanner">Basamak bandı rengi</label><input type="color" id="sBanner"></div>
+          <div class="field"><label for="sExport">Dosya türü</label><select id="sExport"><option value="image/jpeg">JPEG, küçük dosya</option><option value="image/png">PNG, kayıpsız</option></select></div>
         </div>
-        <div class="reader-card">
-          <h4>PC (Chrome)</h4>
-          <a class="btn strong" href="./indir/firsat-eklenti.zip" download>Chrome eklentisini indir (zip)</a>
-          <ol class="steps">
-            <li>Zip'i bir klasöre çıkar.</li>
-            <li>Adres çubuğuna <b>chrome://extensions</b> yaz → sağ üstten Geliştirici modu'nu aç → Paketlenmemiş öğe yükle → klasörü seç.</li>
-            <li>Fırsat Stüdyosu'nu yenile. Link yapıştırınca ürün kendiliğinden okunur.</li>
-            <li><b>WhatsApp'ta paylaş</b>'a basınca WhatsApp Web öne gelir; görsel ve metin açık sohbete yerleşir, sen kontrol edip gönderirsin. Bir kez yerleştirdiğin sohbet hatırlanır, sonraki sefer o sohbet açıkken kendiliğinden yerleşir.</li>
-          </ol>
-          <p class="hint">Güncellemek için: yeni zip'i eski klasörün üstüne çıkar, chrome://extensions'ta eklentinin yenile (↻) düğmesine bas.</p>
-        </div>
-      </div>
-      <div class="field"><label for="sWaTarget">Bilgisayarda WhatsApp'ta paylaş</label>
-        <select id="sWaTarget">
-          <option value="">WhatsApp Web'e yerleştir (eklentiyle)</option>
-          <option value="menu">Paylaşım menüsü (WhatsApp masaüstü uygulaması)</option>
-        </select>
-      </div>
-      <div class="field">
-        <label for="sResolverTry">Denenecek link <span class="hint-inline">Dene'ye basınca adım adım gösterir</span></label>
-        <div class="input-row">
-          <input id="sResolverTry" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://app.hb.biz/…">
-          <button class="btn strong" id="btnReaderTest" type="button">Dene</button>
-        </div>
-        <pre class="trace" id="resolverTrace" hidden></pre>
-      </div>
-    </section>
+        <label class="switch"><input type="checkbox" id="sRotateTheme"><span>Alt bant temasını her yeni paylaşımda değiştir</span></label>
+      </section>
+    </div>
 
-    <section class="set" id="set-resolver">
-      <h3>Bulut çözücü (isteğe bağlı, ücretsiz)</h3>
-      <p class="hint">Okuyucu olmayan cihazlar için: kısa linkleri senin Google hesabında çalışan küçük bir Google Apps Script açar. Bazı mağazalar (Hepsiburada) bu yoldan gelen okumaları engeller.</p>
-      <div class="field">
-        <label for="sResolver">Çözücü adresi</label>
-        <div class="input-row">
-          <input id="sResolver" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://script.google.com/macros/s/…/exec">
-          <button class="btn strong" id="btnResolverTest" type="button">Dene</button>
+    <div class="tab-pane" role="tabpanel" id="pane-metin" aria-labelledby="tab-metin">
+      <p class="pane-lead">Paylaşım metinlerinde kullanılan başlıklar ve Instagram ayarları.</p>
+      <section class="set" id="set-text">
+        <h3>Başlık seçenekleri</h3>
+        <div class="field"><label for="sHeadlines">Her satıra bir başlık</label><textarea id="sHeadlines" rows="5"></textarea></div>
+      </section>
+      <section class="set">
+        <h3>Instagram</h3>
+        <div class="field"><label for="sIgLink">Link satırı</label><input id="sIgLink"></div>
+        <div class="field"><label for="sTags">Etiketler</label><input id="sTags"></div>
+        <label class="switch"><input type="checkbox" id="sIgKeepLink"><span>Instagram metnine linki de yaz</span></label>
+        <label class="switch"><input type="checkbox" id="sIgBold"><span>Instagram'da kalın yazı (Unicode)</span></label>
+      </section>
+    </div>
+
+    <div class="tab-pane" role="tabpanel" id="pane-magaza" aria-labelledby="tab-magaza">
+      <p class="pane-lead">Mağaza logoları ve destekli (komisyonlu) link kontrolü.</p>
+      <section class="set" id="set-stores">
+        <h3>Mağazalar</h3>
+        <p class="hint">Logolar uygulamayla hazır gelir; istersen kendi logonla değiştir. Destekli link alanlarını doldurursan uygulama, paylaşmadan önce linkin destekli olup olmadığını kontrol eder.</p>
+        <button class="btn small" id="btnLogoDefaults" type="button">Eksik logoları hazır olanlarla doldur</button>
+        <div id="storeSettings"></div>
+      </section>
+    </div>
+
+    <div class="tab-pane" role="tabpanel" id="pane-kurulum" aria-labelledby="tab-kurulum">
+      <p class="pane-lead">Her cihaza bir kez kurulan yardımcılar: kısa linkleri okur, Gemini ve WhatsApp Web işlerini kendiliğinden yapar.</p>
+      <section class="set" id="set-reader">
+        <h3>Okuyucu ve eklenti</h3>
+        <p class="hint" id="readerStatus" role="status"></p>
+        <div class="reader-grid">
+          <div class="reader-card">
+            <h4>Android telefon</h4>
+            <p class="hint">Mağaza uygulamasında Paylaş → Fırsat Okuyucu dersin; ad, fiyat ve fotoğraf gelir.</p>
+            <a class="btn strong" href="./indir/firsat-okuyucu.apk" download>Fırsat Okuyucu'yu indir (APK)</a>
+            <details class="more">
+              <summary><span class="more-text"><span class="more-title">Nasıl kurulur?</span></span><svg class="ic chev" aria-hidden="true"><use href="#i-chev"/></svg></summary>
+              <ol class="steps">
+                <li>İndirilen dosyayı aç. "Bilinmeyen uygulamalar" izni sorarsa Chrome'a izin ver → Yükle.</li>
+                <li>Mağaza uygulamasında ürünü aç → Paylaş → <b>Fırsat Okuyucu</b>.</li>
+                <li>Birkaç saniye içinde Fırsat Stüdyosu ad, fiyat ve fotoğrafla açılır.</li>
+              </ol>
+            </details>
+          </div>
+          <div class="reader-card">
+            <h4>Bilgisayar (Chrome)</h4>
+            <p class="hint">Linkleri okur, Gemini görselini arka planda oluşturur, paylaşımı WhatsApp Web'e yerleştirir.</p>
+            <a class="btn strong" href="./indir/firsat-eklenti.zip" download>Chrome eklentisini indir (zip)</a>
+            <details class="more">
+              <summary><span class="more-text"><span class="more-title">Nasıl kurulur?</span></span><svg class="ic chev" aria-hidden="true"><use href="#i-chev"/></svg></summary>
+              <ol class="steps">
+                <li>Zip'i bir klasöre çıkar.</li>
+                <li>Adres çubuğuna <b>chrome://extensions</b> yaz → sağ üstten Geliştirici modu'nu aç → Paketlenmemiş öğe yükle → klasörü seç.</li>
+                <li>Fırsat Stüdyosu'nu yenile. Link yapıştırınca ürün kendiliğinden okunur.</li>
+                <li><b>WhatsApp'ta paylaş</b>'a basınca WhatsApp Web öne gelir; görsel ve metin açık sohbete yerleşir, sen kontrol edip gönderirsin. Bir kez yerleştirdiğin sohbet hatırlanır, sonraki sefer o sohbet açıkken kendiliğinden yerleşir.</li>
+              </ol>
+              <p class="hint">Güncellemek için: yeni zip'i eski klasörün üstüne çıkar, chrome://extensions'ta eklentinin yenile (↻) düğmesine bas.</p>
+            </details>
+          </div>
         </div>
-        <p class="hint" id="resolverStatus" role="status"></p>
-      </div>
-      <details class="more">
-        <summary><span class="more-text"><span class="more-title">Kurulum (bir kez, 2 dakika)</span></span><svg class="ic chev" aria-hidden="true"><use href="#i-chev"/></svg></summary>
-        <ol class="steps">
-          <li><button class="btn small" id="btnResolverCode" type="button">Kodu kopyala</button> (tek satır), sonra Google hesabınla <a href="https://script.new" target="_blank" rel="noopener">script.new</a>'i aç.</li>
-          <li>Sayfadaki her şeyi sil ve kodu yapıştır, kaydet. Telefonda: koda dokun, klavyenin araç çubuğunda metin düzenleme (Gboard'da imleç simgesi) → Tümünü seç → sil; sonra boş alana uzun bas → Yapıştır.</li>
-          <li>Dağıt → Yeni dağıtım → türü <b>Web uygulaması</b>. Yürütme: <b>Ben</b>. Erişimi olanlar: <b>Herkes</b> (Anyone). Dağıt.</li>
-          <li>İzin isterse: hesabını seç → Gelişmiş → projeye git → İzin ver. Kendi betiğin olduğu için Google bu uyarıyı gösterir.</li>
-          <li>Çıkan web uygulaması adresini yukarıdaki kutuya yapıştır, Dene'ye bas.</li>
-        </ol>
-        <p class="hint">Aynı çözücüyü başka bir cihaza tek dokunuşla eklemek için <button class="btn small" id="btnResolverShare" type="button">Kurulum linkini kopyala</button> ve o cihazda aç.</p>
+        <div class="field" id="waTargetField"><label for="sWaTarget">Bilgisayarda WhatsApp'ta paylaş</label>
+          <select id="sWaTarget">
+            <option value="">WhatsApp Web'e yerleştir (eklentiyle)</option>
+            <option value="menu">Paylaşım menüsü (WhatsApp masaüstü uygulaması)</option>
+          </select>
+        </div>
+      </section>
+      <details class="more adv" id="advReader">
+        <summary><span class="more-text"><span class="more-title">Gelişmiş</span><span class="more-sub">Link testi ve bulut çözücü</span></span><svg class="ic chev" aria-hidden="true"><use href="#i-chev"/></svg></summary>
+        <section class="set">
+          <h3>Link testi</h3>
+          <div class="field">
+            <label for="sResolverTry">Denenecek link <span class="hint-inline">Dene'ye basınca adım adım gösterir</span></label>
+            <div class="input-row">
+              <input id="sResolverTry" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://app.hb.biz/…">
+              <button class="btn strong" id="btnReaderTest" type="button">Dene</button>
+            </div>
+            <pre class="trace" id="resolverTrace" hidden></pre>
+          </div>
+        </section>
+        <section class="set" id="set-resolver">
+          <h3>Bulut çözücü <span class="opt">isteğe bağlı, ücretsiz</span></h3>
+          <p class="hint">Okuyucu olmayan cihazlar için: kısa linkleri senin Google hesabında çalışan küçük bir Google Apps Script açar. Bazı mağazalar (Hepsiburada) bu yoldan gelen okumaları engeller.</p>
+          <div class="field">
+            <label for="sResolver">Çözücü adresi</label>
+            <div class="input-row">
+              <input id="sResolver" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://script.google.com/macros/s/…/exec">
+              <button class="btn strong" id="btnResolverTest" type="button">Dene</button>
+            </div>
+            <p class="hint" id="resolverStatus" role="status"></p>
+          </div>
+          <details class="more">
+            <summary><span class="more-text"><span class="more-title">Kurulum (bir kez, 2 dakika)</span></span><svg class="ic chev" aria-hidden="true"><use href="#i-chev"/></svg></summary>
+            <ol class="steps">
+              <li><button class="btn small" id="btnResolverCode" type="button">Kodu kopyala</button> (tek satır), sonra Google hesabınla <a href="https://script.new" target="_blank" rel="noopener">script.new</a>'i aç.</li>
+              <li>Sayfadaki her şeyi sil ve kodu yapıştır, kaydet. Telefonda: koda dokun, klavyenin araç çubuğunda metin düzenleme (Gboard'da imleç simgesi) → Tümünü seç → sil; sonra boş alana uzun bas → Yapıştır.</li>
+              <li>Dağıt → Yeni dağıtım → türü <b>Web uygulaması</b>. Yürütme: <b>Ben</b>. Erişimi olanlar: <b>Herkes</b> (Anyone). Dağıt.</li>
+              <li>İzin isterse: hesabını seç → Gelişmiş → projeye git → İzin ver. Kendi betiğin olduğu için Google bu uyarıyı gösterir.</li>
+              <li>Çıkan web uygulaması adresini yukarıdaki kutuya yapıştır, Dene'ye bas.</li>
+            </ol>
+            <p class="hint">Aynı çözücüyü başka bir cihaza tek dokunuşla eklemek için <button class="btn small" id="btnResolverShare" type="button">Kurulum linkini kopyala</button> ve o cihazda aç.</p>
+          </details>
+        </section>
       </details>
-    </section>
+    </div>
 
-    <section class="set" id="set-text">
-      <h3>Metin</h3>
-      <div class="field"><label for="sHeadlines">Başlık seçenekleri <span class="hint-inline">her satıra bir tane</span></label><textarea id="sHeadlines" rows="4"></textarea></div>
-      <div class="field"><label for="sIgLink">Instagram link satırı</label><input id="sIgLink"></div>
-      <label class="switch"><input type="checkbox" id="sIgKeepLink"><span>Instagram metnine linki de yaz</span></label>
-      <label class="switch"><input type="checkbox" id="sIgBold"><span>Instagram'da kalın yazı (Unicode)</span></label>
-      <div class="field"><label for="sTags">Instagram etiketleri</label><input id="sTags"></div>
-    </section>
+    <div class="tab-pane" role="tabpanel" id="pane-api" aria-labelledby="tab-api">
+      <p class="pane-lead">İsteğe bağlı ve ücretsiz: linkten otomatik doldurma, yorum önerisi ve başlık kısaltma bununla çalışır.</p>
+      <section class="set" id="set-gemini">
+        <h3>API anahtarı</h3>
+        <p class="hint">Anahtarı <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a>'dan ücretsiz alırsın. Yalnızca bu cihazda saklanır.</p>
+        <div class="field">
+          <label for="sKey">API anahtarı</label>
+          <div class="input-row">
+            <input id="sKey" type="password" autocomplete="off" spellcheck="false" placeholder="AIza…">
+            <button class="btn strong" id="btnConnect" type="button">Bağlan</button>
+          </div>
+          <p class="hint" id="connStatus" role="status"></p>
+        </div>
+        <details class="more adv">
+          <summary><span class="more-text"><span class="more-title">Gelişmiş</span><span class="more-sub">Modeller, hız testi, çözünürlük</span></span><svg class="ic chev" aria-hidden="true"><use href="#i-chev"/></svg></summary>
+          <div class="grid-2">
+            <div class="field"><label for="sTxtModel">Metin modeli</label><select id="sTxtModel"></select></div>
+            <div class="field"><label for="sImgModel">Görsel modeli (API modu)</label><select id="sImgModel"></select></div>
+          </div>
+          <div class="field">
+            <button class="btn" id="btnSpeed" type="button">Hız testi</button>
+            <span class="hint-inline">Modellerin yanıt süresini ölçer, yavaşsa en hızlısını seçer.</span>
+            <pre class="trace" id="speedOut" hidden></pre>
+          </div>
+          <div class="field"><label for="sSize">Görsel çözünürlüğü (API modu)</label>
+            <select id="sSize"><option value="1K">1K, hızlı</option><option value="2K">2K, önerilen</option><option value="4K">4K, en net</option></select>
+          </div>
+        </details>
+      </section>
+    </div>
 
-    <section class="set" id="set-stores">
-      <h3>Mağazalar ve destekli linkler</h3>
-      <p class="hint">Mağaza logoları uygulamayla hazır gelir; istersen kendi logonla değiştirebilirsin. Destekli link alanlarını doldurursan uygulama, paylaşmadan önce linkin destekli olup olmadığını kontrol eder.</p>
-      <button class="btn small" id="btnLogoDefaults" type="button">Eksik logoları hazır olanlarla doldur</button>
-      <div id="storeSettings"></div>
-    </section>
+    <div class="tab-pane" role="tabpanel" id="pane-uygulama" aria-labelledby="tab-uygulama">
+      <p class="pane-lead">Yedek, diğer cihaza taşıma ve güncelleme.</p>
+      <section class="set" id="set-backup">
+        <h3>Yedek ve diğer cihaz</h3>
+        <p class="hint">Ayarları, fotoğraflarını ve logoları dosyaya kaydet; telefonda ya da PC'de içe aktararak aynı kurulumu kullan.</p>
+        <label class="switch"><input type="checkbox" id="sBackupKey"><span>API anahtarını da yedeğe ekle</span></label>
+        <div class="btn-row">
+          <button class="btn" id="btnExport" type="button">Dışa aktar</button>
+          <button class="btn" id="btnImport" type="button">İçe aktar</button>
+          <input type="file" id="fileImport" accept="application/json,.json" hidden>
+        </div>
+      </section>
+      <section class="set" id="set-app">
+        <h3>Uygulama</h3>
+        <p class="hint" id="appInfo"></p>
+        <div class="btn-row"><button class="btn" id="btnUpdate" type="button">Güncellemeleri kontrol et</button></div>
+      </section>
+    </div>
 
-    <section class="set" id="set-look">
-      <h3>Görünüm</h3>
-      <div class="grid-2">
-        <div class="field"><label for="sBanner">Basamak bandı rengi</label><input type="color" id="sBanner"></div>
-        <div class="field"><label for="sExport">Dosya türü</label><select id="sExport"><option value="image/jpeg">JPEG, küçük dosya</option><option value="image/png">PNG, kayıpsız</option></select></div>
-      </div>
-      <label class="switch"><input type="checkbox" id="sRotateTheme"><span>Alt bant temasını her yeni paylaşımda değiştir</span></label>
-    </section>
-
-    <section class="set" id="set-backup">
-      <h3>Yedek ve diğer cihaz</h3>
-      <p class="hint">Ayarları, fotoğraflarını ve logoları dosyaya kaydet; telefonda ya da PC'de içe aktararak aynı kurulumu kullan.</p>
-      <label class="switch"><input type="checkbox" id="sBackupKey"><span>API anahtarını da yedeğe ekle</span></label>
-      <div class="btn-row">
-        <button class="btn" id="btnExport" type="button">Dışa aktar</button>
-        <button class="btn" id="btnImport" type="button">İçe aktar</button>
-        <input type="file" id="fileImport" accept="application/json,.json" hidden>
-      </div>
-    </section>
-
-    <section class="set">
-      <h3>Uygulama</h3>
-      <p class="hint" id="appInfo"></p>
-      <div class="btn-row"><button class="btn" id="btnUpdate" type="button">Güncellemeleri kontrol et</button></div>
-    </section>
   </div>
 </dialog>
 
