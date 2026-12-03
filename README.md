@@ -1,6 +1,6 @@
 # Tekno Yaşam — Fırsat Stüdyosu
 
-Ürün linki ve fiyattan, WhatsApp ve Instagram'a hazır fırsat paylaşımı (görsel + metin) hazırlar. Android'de ve PC'de tek dokunuşla kurulur (PWA). Görselleri Gemini uygulaması (Plus aboneliği) ya da isteğe bağlı olarak Gemini API çizer.
+Ürün linki ve fiyattan, WhatsApp ve Instagram'a hazır fırsat paylaşımı (görsel + metin) hazırlar. Android'de ve PC'de tek dokunuşla kurulur (PWA). Görselleri kullanıcının kendi Gemini hesabı (ücretsiz ya da Plus) ya da isteğe bağlı olarak Gemini API çizer.
 
 ## 1. Yayına alma (bir kez)
 
