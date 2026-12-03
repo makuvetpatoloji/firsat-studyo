@@ -92,23 +92,38 @@
   const uretiyor = () => [...document.querySelectorAll(DURDUR)].some(gorunur);
   const onizlemeSayisi = () => [...document.querySelectorAll(ONIZLEME)].filter((e) => !e.closest('user-query, .user-query, #firsat-gemini')).length;
   const sonSorgu = () => { const q = document.querySelectorAll('user-query'); return q.length ? q[q.length - 1] : null; };
-  // Gemini'nin çizdiği görseller: Google'ın görsel sunucusunda, kullanıcı mesajının dışında, profil resmi değil.
+  // Gemini'nin çizdiği görseller. Eski görünüm: Google'ın görsel sunucusundan (googleusercontent) adres;
+  // Aralık 2026 görünümü: görsel sayfaya indirilip blob: adresiyle gösteriliyor. İkisi de alınır.
+  // Kullanıcı mesajındaki ve yazı kutusundaki görseller, hesap resmi ve küçük simgeler alınmaz.
   // Sohbet uzun olduğundan eski yanıtların görselleri de sayfada: sorgudanSonra ile yalnızca son mesajdan sonrakiler.
+  const YANIT_KABI = 'model-response, response-container, .response-container, generated-image, single-image';
+  function kaynakTuru(src) {
+    if (/^blob:/.test(src)) return 'blob';
+    if (/^data:image\//.test(src)) return 'data';
+    if (/^https:\/\/[a-z0-9.-]*googleusercontent\.com\//i.test(src)) return 'guc';
+    if (/^https:\/\//.test(src)) return 'https';
+    return '';
+  }
+  const genislik = (i) => Math.max(i.naturalWidth || 0, i.width || 0, i.getBoundingClientRect().width || 0);
   function sonucGorselleri({ sorgudanSonra = false } = {}) {
     const sorgu = sorgudanSonra ? sonSorgu() : null;
+    const yanitVar = !!document.querySelector('model-response');
     return [...document.querySelectorAll('img')].filter((i) => {
       const src = i.currentSrc || i.src || '';
-      if (!/^https:\/\/[a-z0-9.-]*googleusercontent\.com\//i.test(src)) return false;
+      const tur = kaynakTuru(src);
+      if (!tur) return false;
       if (/googleusercontent\.com\/a[-/]/i.test(src)) return false; // hesap resmi
-      if (i.closest('user-query, .user-query, [data-test-id*="user-query"], #firsat-gemini')) return false;
-      // Sayfada Gemini yanıt kutuları varsa görsel onlardan birinin içinde olmalı (kendi yüklediğimiz referanslar değil)
-      if (document.querySelector('model-response') && !i.closest('model-response, response-container, .response-container, generated-image, single-image')) return false;
+      if (i.closest('user-query, .user-query, [data-test-id*="user-query"], #firsat-gemini, input-area-v2, .input-area')) return false;
+      const kapta = !!i.closest(YANIT_KABI);
+      // googleusercontent: yanıt kutusu varsa onun içinde olmalı; blob/data/diğer adresler yalnızca yanıt kutusunda
+      if (tur === 'guc' ? (yanitVar && !kapta) : !kapta) return false;
       if (sorgu && !(sorgu.compareDocumentPosition(i) & Node.DOCUMENT_POSITION_FOLLOWING)) return false;
-      const w = Math.max(i.naturalWidth || 0, i.width || 0, i.getBoundingClientRect().width || 0);
-      return w === 0 || w >= 120; // arka sekmede henüz yüklenmemiş olabilir (0); küçük simgeler değil
+      const w = genislik(i);
+      // googleusercontent arka sekmede henüz yüklenmemiş olabilir (0); diğerlerinde boyut belli olmalı (kaynak simgeleri değil)
+      return tur === 'guc' ? (w === 0 || w >= 120) : w >= 200;
     });
   }
-  const tamBoy = (src) => (/=[a-zA-Z0-9_-]+$/.test(src) ? src.replace(/=[a-zA-Z0-9_-]+$/, '=s0') : `${src}=s0`);
+  const tamBoy = (src) => (kaynakTuru(src) !== 'guc' ? src : /=[a-zA-Z0-9_-]+$/.test(src) ? src.replace(/=[a-zA-Z0-9_-]+$/, '=s0') : `${src}=s0`);
   function sonYanitMetni() {
     const y = [...document.querySelectorAll('model-response, .model-response-text, message-content')].pop();
     return String((y && y.innerText) || '').trim().replace(/\s+/g, ' ').slice(0, 300);
@@ -117,7 +132,8 @@
   // ---------- "+" menüsü (yeni görünüm: "Yükleme ve araçlar"; eski görünüm: "Araçlar")
   const ARAC_MENUSU = 'button[aria-label="Yükleme ve araçlar"], button[aria-label="Upload and tools"], input-area-v2 button[aria-label*="araçlar" i], input-area-v2 button[aria-label*="tools" i], button.toolbox-drawer-button, button[aria-label="Tools"], button[aria-label="Araçlar"]';
   const MENU = '.cdk-overlay-pane [role="menu"], .cdk-overlay-pane .mat-mdc-menu-panel, .cdk-overlay-pane .toolbox-drawer-menu';
-  const GORSEL_ARACI = /görüntü oluştur|görsel oluştur|resim oluştur|create image|generate image/i;
+  const GORSEL_ARACI = /görüntü oluştur|görsel oluştur|resim oluştur|create image|generate image|^\s*resimler\s*$|^\s*images\s*$/i;
+  const SECILI_ARAC = /(resimler|görüntü|görsel|resim|image).*(seçimini kaldır|deselect)/i;
   const menuAcik = () => [...document.querySelectorAll(MENU)].some(gorunur);
   async function menuAc() {
     if (menuAcik()) return true;
@@ -191,6 +207,16 @@
       pencere: !!document.querySelector('mat-dialog-container'),
       onizleme: onizlemeSayisi(),
       googleGorsel: sonucGorselleri().length,
+      yanitGorselleri: (() => {
+        const y = [...document.querySelectorAll('model-response')].pop();
+        if (!y) return [];
+        return [...y.querySelectorAll('img, canvas')].slice(-6).map((e) => {
+          const r = e.getBoundingClientRect();
+          if (e.tagName === 'CANVAS') return `canvas|${e.width}x${e.height}|${Math.round(r.width)}`;
+          const src = e.currentSrc || e.src || '';
+          return `${kaynakTuru(src) || src.slice(0, 16) || 'boş'}|${e.naturalWidth}x${e.naturalHeight}|${Math.round(r.width)}|${String(e.className || '').split(' ').slice(0, 2).join('.')}`;
+        });
+      })(),
       yanit: document.querySelectorAll('model-response').length,
       dugmeler: btn,
       yanitMetni: sonYanitMetni().slice(0, 160),
@@ -230,6 +256,8 @@
     try {
       const eski = document.querySelector('button.toolbox-drawer-item-deselect-button');
       if (eski && GORSEL_ARACI.test(yazisi(eski))) return true;
+      // Araç zaten seçiliyse menüye dokunma (yeniden tıklamak seçimi kaldırır)
+      if ([...document.querySelectorAll('input-area-v2 button[aria-label], .input-area button[aria-label]')].some((b) => gorunur(b) && SECILI_ARAC.test(b.getAttribute('aria-label') || ''))) return true;
       if (!(await menuAc())) return false;
       const oge = [...document.querySelectorAll('button.toolbox-drawer-item-list-button, [role="menuitemcheckbox"], [role="menuitem"]')]
         .find((b) => gorunur(b) && GORSEL_ARACI.test(yazisi(b) || b.getAttribute('aria-label') || ''));
@@ -384,48 +412,54 @@
   }
   async function sonucBekle(once) {
     const basla = Date.now();
-    let gosterildi = false, uretimGoruldu = false, bosSure = 0, ilkGorsel = 0;
+    let gosterildi = false, uretimGoruldu = false, bitis = 0, ilkGorsel = 0;
+    const goster = (neden, metin) => {
+      if (gosterildi) return;
+      gosterildi = true;
+      kayit.push(`sekme gösterildi: ${neden}`);
+      chrome.runtime.sendMessage({ type: 'gemini-goster', id: is.id, neden }).catch(() => {});
+      panelYaz(metin);
+    };
     while (Date.now() - basla < 240000) {
       if (iptal) throw new IsHatasi('iptal', 'Durduruldu.');
       const sur = uretiyor();
-      if (sur) { uretimGoruldu = true; bosSure = 0; }
+      if (sur) { uretimGoruldu = true; bitis = 0; }
       const yeni = sonucGorselleri({ sorgudanSonra: true }).filter((i) => !once.has(i));
       if (yeni.length) {
         ilkGorsel = ilkGorsel || Date.now();
         // Üretim bittiyse ya da görsel bir süredir duruyorsa al
         if ((!sur && Date.now() - ilkGorsel > 1500) || Date.now() - ilkGorsel > 20000) return yeni[yeni.length - 1];
       } else if (uretimGoruldu && !sur) {
-        bosSure += 500;
-        // Yanıt bitti ama görsel yok: Gemini yazıyla cevap vermiş olabilir
-        if (bosSure > 8000) {
-          const m = sonYanitMetni();
-          throw new IsHatasi('yazi-dondu', m ? `Gemini görsel yerine şunu yazdı: “${m.slice(0, 220)}”` : 'Gemini görsel üretmedi.');
+        bitis = bitis || Date.now();
+        const m = sonYanitMetni();
+        if (Date.now() - bitis > 8000) {
+          // Yazısız yanıt: görsel kartı arka sekmede çizilmemiş olabilir; sekmeyi gösterip biraz daha bekle
+          if (!m && document.visibilityState === 'hidden') goster('gorsel-cizilmedi', 'Görsel arka planda görünmedi; bu sekmede bekleniyor. Görsel çıkınca kendiliğinden uygulamaya gider.');
+          if (!m && Date.now() - bitis < 40000) { await bekle(500); continue; }
+          throw new IsHatasi('yazi-dondu', m ? `Gemini görsel yerine şunu yazdı: “${m.slice(0, 220)}”` : 'Gemini yanıt verdi ama görsel sayfada bulunamadı.');
         }
       }
       // Arka sekmede sayfa çizimi yavaşlayabilir: bir dakika sonra sekmeyi görünür yap
-      if (!gosterildi && Date.now() - basla > 60000 && !yeni.length) {
-        gosterildi = true;
-        chrome.runtime.sendMessage({ type: 'gemini-goster', id: is.id, neden: 'yavas' }).catch(() => {});
-        panelYaz('Arka planda yavaş ilerledi; bu sekmede devam ediyor. Görsel çıkınca kendiliğinden uygulamaya gider.');
-      }
+      if (Date.now() - basla > 60000 && !yeni.length) goster('yavas', 'Arka planda yavaş ilerledi; bu sekmede devam ediyor. Görsel çıkınca kendiliğinden uygulamaya gider.');
       await bekle(500);
     }
     throw new IsHatasi('zaman-asimi', 'Gemini 4 dakikada görsel üretmedi.');
   }
   async function sayfadaIndir(img) {
-    // Arka plan indiremezse: görseli sayfada yükleyip tuvale çiz (sunucu izin verirse)
-    for (const src of [tamBoy(img.currentSrc || img.src), img.currentSrc || img.src]) {
+    // Arka plan indiremezse ya da görsel blob:/data: adresliyse: sayfada al, olmazsa tuvale çiz
+    const src = img.currentSrc || img.src;
+    for (const u of [...new Set([tamBoy(src), src])]) {
       try {
-        const r = await fetch(src, { credentials: 'include' });
+        const r = await fetch(u, { credentials: 'include' });
         if (r.ok) { const b = await r.blob(); if (/^image\//.test(b.type) && b.size > 4000) return b; }
       } catch (e) { /* sonraki yol */ }
       try {
-        const im = new Image(); im.crossOrigin = 'anonymous'; im.src = src;
+        const im = new Image(); im.crossOrigin = 'anonymous'; im.src = u;
         await im.decode();
         const c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight;
         c.getContext('2d').drawImage(im, 0, 0);
         const b = await new Promise((res) => c.toBlob(res, 'image/png'));
-        if (b) return b;
+        if (b && b.size > 4000) return b;
       } catch (e) { /* sonraki yol */ }
     }
     return null;
@@ -435,8 +469,11 @@
     ilerleme('indiriliyor', 'Görsel uygulamaya aktarılıyor…');
     await sohbetiBildir(0, 1);
     const src = img.currentSrc || img.src;
-    const c = await chrome.runtime.sendMessage({ type: 'gemini-gorsel', id: is.id, urls: [tamBoy(src), src] }).catch(() => null);
-    if (c && c.sonuc) { panelYaz('Görsel uygulamaya gönderildi.'); return; }
+    kayit.push(`sonuç: ${kaynakTuru(src)} ${img.naturalWidth}x${img.naturalHeight}`);
+    if (kaynakTuru(src) === 'guc' || kaynakTuru(src) === 'https') {
+      const c = await chrome.runtime.sendMessage({ type: 'gemini-gorsel', id: is.id, urls: [...new Set([tamBoy(src), src])] }).catch(() => null);
+      if (c && c.sonuc) { panelYaz('Görsel uygulamaya gönderildi.'); return; }
+    }
     const b = await sayfadaIndir(img);
     if (!b) throw new IsHatasi('indirilemedi', 'Görsel Gemini\'den alınamadı.');
     await chrome.runtime.sendMessage({ type: 'gemini-gorsel-veri', id: is.id, b64: await blobB64(b), mime: b.type || 'image/png' });
