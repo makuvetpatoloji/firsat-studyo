@@ -222,6 +222,23 @@
           <div class="seg" id="themeSeg" role="radiogroup" aria-labelledby="lblTheme"></div>
         </div>
       </div>
+      <div class="grid-2 stack-sm">
+        <div class="field">
+          <span class="label" id="lblFit">Gemini görseli</span>
+          <div class="seg" id="fitSeg" role="radiogroup" aria-labelledby="lblFit">
+            <button type="button" role="radio" data-v="fit">Tamamı görünsün</button>
+            <button type="button" role="radio" data-v="fill">Kırparak doldur</button>
+          </div>
+        </div>
+        <div class="field">
+          <span class="label" id="lblTextSize">Yazı boyutu</span>
+          <div class="seg" id="textSizeSeg" role="radiogroup" aria-labelledby="lblTextSize">
+            <button type="button" role="radio" data-v="s">Küçük</button>
+            <button type="button" role="radio" data-v="m">Orta</button>
+            <button type="button" role="radio" data-v="l">Büyük</button>
+          </div>
+        </div>
+      </div>
       <details class="more" id="tagsMore">
         <summary><span class="more-text"><span class="more-title">Görsel üstü etiketler</span><span class="more-sub">Taksit etiketi, stok, bilgi şeridi, rozetler</span></span><span class="more-count" id="tagsCount" hidden></span><svg class="ic chev" aria-hidden="true"><use href="#i-chev"/></svg></summary>
         <div class="field"><label for="fPill">Fiyat yanındaki etiket</label><input id="fPill" placeholder="Peşin Fiyatına 9 Taksit!"></div>
@@ -230,6 +247,7 @@
         <label class="switch"><input type="checkbox" id="fBadges"><span>Mağaza rozetleri</span></label>
         <label class="switch"><input type="checkbox" id="fDisc"><span>İndirim rozeti</span></label>
         <label class="switch"><input type="checkbox" id="fOldImg"><span>Eski fiyatı görselde göster</span></label>
+        <label class="switch"><input type="checkbox" id="fMarketImg"><span>Piyasa farkını görselde göster</span></label>
         <label class="switch"><input type="checkbox" id="fStrip"><span>"Mobil uygulamaya özel" şeridi</span></label>
       </details>
       <div class="field">

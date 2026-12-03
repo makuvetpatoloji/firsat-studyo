@@ -1,4 +1,5 @@
 // Gemini istemleri: görsel (uygulama ve API için), düzeltme, ürün bilgisi, yorum, başlık
+import { compareLine } from './caption.js';
 import { fmtPrice, pillText, trUpper } from './format.js';
 import { recipeEnglish } from './style.js';
 
@@ -36,6 +37,11 @@ function designBlock(o) {
   else L.push(`- Bottom ~30%: a solid deep navy (${navy}) banner made of stepped, left-aligned rows with rounded top-right corners.`);
   if (post.t1) L.push(`- Line 1, extra-bold white, large: "${post.t1}"`);
   if (post.t2) L.push(`- Line 2, medium-weight white: "${post.t2}"`);
+  {
+    const oldStr = post.oldOnImg && post.price && post.old > post.price ? `${fmtPrice(post.old)} TL` : '';
+    const cmp = post.marketOnImg !== false ? compareLine(post)?.t : '';
+    if (oldStr || cmp) L.push(`- Just above the price: ${oldStr ? `the old price "${oldStr}" in white with one thin red diagonal strike line (keep the digits readable)` : ''}${oldStr && cmp ? ', then ' : ''}${cmp ? `a green rounded pill with dark bold text "${cmp}"` : ''}.`);
+  }
   if (price) L.push(`- Last line: the price in huge extra-bold type "${price} TL"${pill ? `, and to its right a white rounded pill with dark bold text "${pill}"` : ''}.`);
   if (store) {
     L.push(`- Top-left corner: a rounded badge hanging from the top edge, filled with ${color}, ${hasLogo ? 'containing the attached store logo, unchanged' : `with the store name "${store.name}" in bold`}.`);
@@ -87,7 +93,12 @@ export function buildImagePrompt(o) {
   } else {
     const pct = BANNER_PCT[aspect] || 30;
     L.push('');
-    L.push(`COMPOSITION: keep the product large and clearly visible in the upper ${100 - pct}% of the frame. The bottom ${pct}% will be covered by a text banner later, so place only non-essential content there (desk surface, lower torso, background). Keep the top-left and top-right corners calm; small badges will go there.`);
+    if (o.settings?.bgFit === 'fill') {
+      L.push(`COMPOSITION: keep the product large and clearly visible in the upper ${100 - pct}% of the frame. The bottom ${pct}% will be covered by a text banner later, so place only non-essential content there (desk surface, lower torso, background). Keep the top-left and top-right corners calm; small badges will go there.`);
+    } else {
+      // Görsel bandın üstüne bütünüyle sığdırılır: alt boşluğa gerek yok, ürün kırpılmasın
+      L.push('COMPOSITION: the whole image will be shown uncropped above a text banner, so use the full frame: keep the product large, centered and completely inside the frame with a small margin on every side; nothing important may touch the edges. Keep the top-left and top-right corners calm; small badges will go there.');
+    }
     L.push('NO TEXT: do not add any overlay text, captions, prices, stickers, logos or watermarks. Text physically printed on the real product or its box is fine.');
   }
   const extra = String(post.extra || '').trim();

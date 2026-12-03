@@ -12,7 +12,7 @@ import { Composer, loadFonts, THEMES } from './composer.js';
 import { normalizeImage, blobToBase64, bitmapOf, makeThumb, blobToDataURL, dataURLToBlob, isImageFile } from './img.js';
 import { shareFiles, copyText, copyImage, downloadBlob, canShareFiles } from './share.js';
 
-const APP_VERSION = '1.5.2';
+const APP_VERSION = '1.6.0';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const isTouch = () => matchMedia('(pointer: coarse)').matches;
@@ -77,7 +77,7 @@ function defaultSettings() {
     igLinkLine: '🔗 Ürün Linki Profilimde ve Hikayemde', igKeepLink: false, igBold: false,
     igHashtags: '#teknoyaşam #fırsat #indirim #teknoloji #oyunbilgisayarı',
     amazonTag: '', bannerColor: '#0E1A29', exportType: 'image/jpeg', rotateTheme: false, lastTheme: 'steps',
-    resolverUrl: '', resolverDraftKey: '', handoffChoice: '', logoPack: 0, waTarget: '',
+    resolverUrl: '', resolverDraftKey: '', handoffChoice: '', logoPack: 0, waTarget: '', bgFit: 'fit', textSize: 'm',
     person: [], personGender: 'male', style: null, setupDismissed: false, backupKey: false, recent: [], stores,
   };
 }
@@ -352,9 +352,9 @@ function updateMarket() {
   setSeg('#marketSeg', p.marketType);
   const cmp = compareLine(p);
   const h = $('#marketHint');
-  if (cmp) h.textContent = `Metne eklenecek: ${cmp.e} ${cmp.t}`;
+  if (cmp) h.textContent = `Metne${p.marketOnImg !== false ? ' ve görsele' : ''} eklenecek: ${cmp.e} ${cmp.t}`;
   else if (p.market && p.price && p.market <= p.price) h.textContent = 'Karşılaştırma fiyatı güncel fiyattan yüksek olmalı; satır eklenmedi.';
-  else h.textContent = 'Piyasa ya da parça parça toplama fiyatını yazarsan metne "Piyasanın ~3.000 TL Altında" gibi bir satır eklenir.';
+  else h.textContent = 'Piyasa ya da parça parça toplama fiyatını yazarsan metne ve görsele "Piyasanın ~3.000 TL Altında" gibi bir satır eklenir.';
 }
 function updateAff() {
   const p = state.post, s = state.settings, st = curStore();
@@ -477,6 +477,7 @@ function syncForm() {
   $('#fBadges').checked = p.badges !== false;
   $('#fDisc').checked = !!p.discBadge;
   $('#fOldImg').checked = !!p.oldOnImg;
+  $('#fMarketImg').checked = p.marketOnImg !== false;
   $('#fStrip').checked = p.mobileStrip !== false;
   updateTagsCount();
   $('#fExtra').value = p.extra;
@@ -485,6 +486,8 @@ function syncForm() {
   renderThemeSeg();
   renderStyle();
   setSeg('#aspectSeg', p.aspect);
+  setSeg('#fitSeg', state.settings.bgFit || 'fit');
+  setSeg('#textSizeSeg', state.settings.textSize || 'm');
   updateModeHint();
   updateEngine();
   renderLines();
@@ -1785,7 +1788,7 @@ function bindEvents() {
   bindPrice('#fPrice', 'price');
   bindPrice('#fOld', 'old');
   bindPrice('#fMarket', 'market');
-  $('#marketSeg').addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (!b) return; state.post.marketType = b.dataset.v; updateMarket(); changed({ render: false }); });
+  $('#marketSeg').addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (!b) return; state.post.marketType = b.dataset.v; updateMarket(); changed(); });
   $('#fTaksit').addEventListener('change', (e) => {
     state.post.taksit = +e.target.value || 0;
     $('#fPill').placeholder = state.post.taksit > 1 ? `Peşin Fiyatına ${state.post.taksit} Taksit!` : 'Örn. Sepette %10 İndirim!';
@@ -1881,6 +1884,8 @@ function bindEvents() {
   bindCheck('#fBadges', 'badges');
   bindCheck('#fDisc', 'discBadge');
   bindCheck('#fOldImg', 'oldOnImg');
+  bindCheck('#fMarketImg', 'marketOnImg');
+  $('#fMarketImg').addEventListener('change', updateMarket);
   bindCheck('#fStrip', 'mobileStrip');
   $('#tagsMore').addEventListener('input', updateTagsCount);
   $('#tagsMore').addEventListener('change', updateTagsCount);
@@ -1888,6 +1893,13 @@ function bindEvents() {
   $('#modeSeg').addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (!b) return; state.post.mode = b.dataset.v; updateModeHint(); changed(); });
   $('#aspectSeg').addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (!b) return; state.post.aspect = b.dataset.v; setSeg('#aspectSeg', b.dataset.v); changed(); });
   $('#themeSeg').addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (!b) return; state.post.theme = b.dataset.v; renderThemeSeg(); changed(); });
+  // Görsel yerleşimi ve yazı boyutu kalıcı tercih: sonraki gönderilerde de aynı kalır
+  const bindPref = (sel, key) => $(sel).addEventListener('click', (e) => {
+    const b = e.target.closest('[data-v]'); if (!b) return;
+    state.settings[key] = b.dataset.v; saveSettings(); setSeg(sel, b.dataset.v); changed();
+  });
+  bindPref('#fitSeg', 'bgFit');
+  bindPref('#textSizeSeg', 'textSize');
   $('#prodThumbs').addEventListener('click', (e) => {
     const x = e.target.closest('.x');
     if (x) { state.post.prod.splice(+x.dataset.i, 1); renderProdThumbs(); changed(); return; }

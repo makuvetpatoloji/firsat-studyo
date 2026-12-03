@@ -1,5 +1,6 @@
 // Paylaşım görselini canvas üzerinde birleştirir: arka plan + alt bant + fiyat + rozetler
 import { fmtPrice, discount, pillText, trUpper, str } from './format.js';
+import { compareLine } from './caption.js';
 
 export const SIZES = { '1:1': [1440, 1440], '4:5': [1440, 1800], '9:16': [1440, 2560] };
 export const THEMES = [
@@ -111,6 +112,41 @@ function drawContain(ctx, img, x, y, w, h) {
   const iw = img.width * s, ih = img.height * s;
   ctx.drawImage(img, x + (w - iw) / 2, y + (h - ih) / 2, iw, ih);
 }
+// Görselin kendisinden bulanık, koyulaştırılmış zemin: sığdırılan görselin kenarlarındaki boşluğu doldurur
+function drawBackdrop(ctx, img, W, H, u) {
+  if ('filter' in ctx) {
+    const m = 80 * u;
+    ctx.save();
+    ctx.filter = `blur(${Math.round(44 * u)}px) saturate(1.2)`;
+    drawCover(ctx, img, -m, -m, W + 2 * m, H + 2 * m, 0.5);
+    ctx.restore();
+    ctx.filter = 'none';
+  } else {
+    // filter desteklemeyen tarayıcılar: çok küçültüp büyütmek de yumuşak bir bulanıklık verir
+    const c = document.createElement('canvas');
+    c.width = 40; c.height = Math.max(1, Math.round((40 * H) / W));
+    const cx = c.getContext('2d');
+    cx.imageSmoothingQuality = 'high';
+    drawCover(cx, img, 0, 0, c.width, c.height, 0.5);
+    ctx.save(); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(c, 0, 0, W, H); ctx.restore();
+  }
+  ctx.fillStyle = 'rgba(6,12,24,0.42)';
+  ctx.fillRect(0, 0, W, H);
+}
+// Görselin tamamı, yazı bandının üstündeki alana sığar; kırpılmaz
+function drawFitted(ctx, img, W, H, areaH, u) {
+  drawBackdrop(ctx, img, W, H, u);
+  const s = Math.min(W / img.width, areaH / img.height);
+  const iw = img.width * s, ih = img.height * s;
+  const x = (W - iw) / 2, y = Math.max(0, (areaH - ih) / 2);
+  ctx.save(); shadow(ctx, u, 46, 14, 0.4);
+  ctx.drawImage(img, x, y, iw, ih);
+  ctx.restore();
+  ctx.shadowColor = 'transparent';
+  return { x, y, w: iw, h: ih };
+}
+export const TEXT_SCALE = { s: 0.72, m: 0.86, l: 1 };
 function glow(ctx, x, y, r, color) {
   const g = ctx.createRadialGradient(x, y, 0, x, y, r);
   g.addColorStop(0, color); g.addColorStop(1, 'rgba(0,0,0,0)');
@@ -189,6 +225,8 @@ function layout(ctx, W, H, u, post, theme) {
   if (t1) { const f = fitText(ctx, t1, 800, 100 * u, 52 * u, titleMax); rows.push({ k: 't1', ...f, h: f.size * 1.34 }); }
   if (t2) { const f = fitText(ctx, t2, 600, 78 * u, 42 * u, titleMax); rows.push({ k: 't2', ...f, h: f.size * 1.36 }); }
   const priceStr = post.price ? fmtPrice(post.price) : '';
+  const deal = dealRow(ctx, u, post, priceStr, W - padL - padR);
+  if (deal) rows.push(deal);
   const pill = pillText(post);
   const boxPad = theme === 'brand' ? 30 * u : 0;
   const P = priceStr || pill ? layoutPrice(ctx, W, u, padL, padR, priceStr, pill, boxPad) : null;
@@ -205,6 +243,47 @@ function layout(ctx, W, H, u, post, theme) {
   return { theme, inset, padL, padR, rows, P, priceStr, pill, priceY: y, priceH, top, bottom: H - bottomGap, boxPad };
 }
 
+// Eski fiyat (eğik çizgiyle) ve "Piyasanın ~X TL Altında" etiketi: fiyatın hemen üstünde kendi satırı
+const DEAL_BG = '#2BD576', DEAL_INK = '#04291A';
+function dealRow(ctx, u, post, priceStr, avail) {
+  const oldStr = post.oldOnImg && priceStr && post.old > post.price ? `${fmtPrice(post.old)} TL` : '';
+  const cmp = post.marketOnImg !== false ? compareLine(post)?.t || '' : '';
+  if (!oldStr && !cmp) return null;
+  for (let k = 1; k >= 0.6; k -= 0.05) {
+    const of = 66 * u * k, pf = 46 * u * k, gap = 30 * u * k;
+    setFont(ctx, 700, of); const ow = oldStr ? ctx.measureText(oldStr).width : 0;
+    setFont(ctx, 800, pf); const tw = cmp ? ctx.measureText(cmp).width : 0;
+    const pw = cmp ? tw + 52 * u * k : 0, ph = pf * 1.8;
+    const w = ow + (ow && pw ? gap : 0) + pw;
+    if (w <= avail || k <= 0.61) return { k: 'deal', oldStr, cmp, of, pf, ow, pw, ph, gap, w, h: Math.max(of * 1.25, ph) + 22 * u };
+  }
+  return null;
+}
+function drawDeal(ctx, u, r, x, oldColor) {
+  const mid = r.y + (r.h - 22 * u) / 2 + 11 * u;
+  let cx = x;
+  if (r.oldStr) {
+    setFont(ctx, 700, r.of);
+    const ch = capH(ctx), base = mid + ch / 2;
+    ctx.fillStyle = oldColor;
+    ctx.fillText(r.oldStr, cx, base);
+    // Eğik ince çizgi: rakamları ortadan kapatmaz, eski fiyat okunur kalır
+    ctx.save();
+    ctx.strokeStyle = '#FF4B3E'; ctx.lineWidth = Math.max(2, r.of * 0.05); ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(cx - 4 * u, base + ch * 0.04); ctx.lineTo(cx + r.ow + 4 * u, base - ch * 1.0); ctx.stroke();
+    ctx.restore();
+    cx += r.ow + (r.pw ? r.gap : 0);
+  }
+  if (r.cmp) {
+    ctx.save(); shadow(ctx, u, 14, 4, 0.25);
+    ctx.fillStyle = DEAL_BG;
+    ctx.beginPath(); ctx.roundRect(cx, mid - r.ph / 2, r.pw, r.ph, r.ph / 2); ctx.fill(); ctx.restore();
+    setFont(ctx, 800, r.pf);
+    ctx.fillStyle = DEAL_INK;
+    ctx.fillText(r.cmp, cx + (r.pw - ctx.measureText(r.cmp).width) / 2, mid + capH(ctx) / 2);
+  }
+}
+
 function drawPill(ctx, x, y, P, text, bg, ink) {
   ctx.save();
   ctx.fillStyle = bg;
@@ -216,9 +295,10 @@ function drawPill(ctx, x, y, P, text, bg, ink) {
   ctx.restore();
 }
 
-function drawRowsText(S, c1, c2, pillBg, pillInk) {
-  const { ctx, lay } = S;
+function drawRowsText(S, c1, c2, pillBg, pillInk, oldColor = c2) {
+  const { ctx, lay, u } = S;
   for (const r of lay.rows) {
+    if (r.k === 'deal') { drawDeal(ctx, u, r, lay.padL, oldColor); continue; }
     if (r.k === 't1' || r.k === 't2') {
       setFont(ctx, r.k === 't1' ? 800 : 600, r.size);
       ctx.fillStyle = r.k === 't1' ? c1 : c2;
@@ -241,27 +321,10 @@ function drawPriceRow(S, { text, pillBg, pillInk, oldColor }) {
   const ch = capH(ctx);
   setFont(ctx, 800, P.s * 0.6);
   ctx.fillText('TL', x0 + bp + P.pw + P.gapTL, base);
-  let pillX = 0, pillY = 0;
   if (P.pill && !P.pillRow) {
-    pillX = x0 + P.lineW + 36 * u;
-    pillY = base - ch * 0.42 - P.pill.h / 2;
-    drawPill(ctx, pillX, pillY, P.pill, lay.pill, pillBg, pillInk);
+    drawPill(ctx, x0 + P.lineW + 36 * u, base - ch * 0.42 - P.pill.h / 2, P.pill, lay.pill, pillBg, pillInk);
   }
-  if (post.oldOnImg && post.old > post.price) {
-    const txt = `${fmtPrice(post.old)} TL`;
-    setFont(ctx, 650, 46 * u);
-    const w = ctx.measureText(txt).width;
-    const c2 = capH(ctx);
-    let ox, oy;
-    if (P.pill && !P.pillRow) { ox = pillX; oy = pillY - 18 * u; } else { ox = x0 + P.lineW + 36 * u; oy = base - ch * 0.5 + c2 / 2; }
-    if (ox + w <= W - lay.padR + 10 * u) {
-      ctx.fillStyle = oldColor;
-      ctx.fillText(txt, ox, oy);
-      ctx.strokeStyle = '#FF4B3E';
-      ctx.lineWidth = 5 * u;
-      ctx.beginPath(); ctx.moveTo(ox - 4 * u, oy - c2 * 0.42); ctx.lineTo(ox + w + 4 * u, oy - c2 * 0.42); ctx.stroke();
-    }
-  }
+
 }
 
 function drawSteps(S) {
@@ -282,7 +345,7 @@ function drawSteps(S) {
   g.addColorStop(0, shade(navy, 0.05)); g.addColorStop(1, shade(navy, -0.3));
   ctx.save(); shadow(ctx, u, 50, -6, 0.38); ctx.fillStyle = g; ctx.fill(path); ctx.restore();
   const ink = shade(navy, -0.4);
-  drawRowsText(S, '#FFFFFF', '#DCE6F3', '#FFFFFF', ink);
+  drawRowsText(S, '#FFFFFF', '#DCE6F3', '#FFFFFF', ink, '#E8EEF7');
   drawPriceRow(S, { text: '#FFFFFF', pillBg: '#FFFFFF', pillInk: ink, oldColor: 'rgba(220,230,243,0.78)' });
 }
 
@@ -308,7 +371,7 @@ function drawGlass(S) {
   ctx.restore();
   ctx.save(); ctx.strokeStyle = 'rgba(255,255,255,0.22)'; ctx.lineWidth = 2.5 * u;
   ctx.beginPath(); ctx.roundRect(x + 1, y + 1, w - 2, h - 2, r); ctx.stroke(); ctx.restore();
-  drawRowsText(S, '#FFFFFF', '#E2EAF5', '#FFFFFF', '#0B1422');
+  drawRowsText(S, '#FFFFFF', '#E2EAF5', '#FFFFFF', '#0B1422', '#EDF2F9');
   drawPriceRow(S, { text: '#FFFFFF', pillBg: '#FFFFFF', pillInk: '#0B1422', oldColor: 'rgba(226,234,245,0.78)' });
 }
 
@@ -476,11 +539,18 @@ export class Composer {
     ctx.shadowColor = 'transparent';
     const full = post.mode === 'full' && !!bg;
     const theme = THEMES.some((t) => t.id === post.theme) ? post.theme : 'steps';
-    const lay = full ? null : layout(ctx, W, H, u, post, theme);
-    if (bg) drawCover(ctx, bg, 0, 0, W, H, 0.4);
+    // Yazı boyutu: bant, rozetler ve etiketler birlikte küçülür; konumlar kenarlara bağlı kalır
+    const uo = u * (TEXT_SCALE[settings?.textSize] || TEXT_SCALE.m);
+    const lay = full ? null : layout(ctx, W, H, uo, post, theme);
+    const fit = settings?.bgFit !== 'fill';
+    if (bg && fit) {
+      // Yazı bandının üstüne sığdır; bandın biraz altına girebilir. Gemini yazdıysa tüm çerçeve.
+      const areaH = lay ? Math.min(H, lay.top + 0.035 * H) : H;
+      drawFitted(ctx, bg, W, H, areaH, u);
+    } else if (bg) drawCover(ctx, bg, 0, 0, W, H, 0.4);
     else drawFallback(ctx, W, H, u, prod, lay ? lay.top : H);
     if (full) return null;
-    const S = { ctx, W, H, u, post, store, logos, settings, bg, lay };
+    const S = { ctx, W, H, u: uo, post, store, logos, settings, bg, lay };
     if (lay) {
       if (theme === 'glass') drawGlass(S);
       else if (theme === 'brand') drawBrand(S);

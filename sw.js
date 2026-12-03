@@ -1,5 +1,5 @@
 /* Fırsat Stüdyosu service worker: çevrimdışı kabuk + Android paylaşım hedefi */
-const VERSION = 'fs-1.5.2';
+const VERSION = 'fs-1.6.0';
 const ASSETS = [
   './', './index.html', './app.css', './manifest.webmanifest',
   './js/main.js', './js/db.js', './js/stores.js', './js/format.js', './js/caption.js', './js/style.js',
