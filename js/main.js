@@ -12,7 +12,7 @@ import { Composer, loadFonts, THEMES } from './composer.js';
 import { normalizeImage, blobToBase64, bitmapOf, makeThumb, blobToDataURL, dataURLToBlob, isImageFile } from './img.js';
 import { shareFiles, copyText, copyImage, downloadBlob, canShareFiles } from './share.js';
 
-const APP_VERSION = '1.7.0';
+const APP_VERSION = '1.7.1';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const isTouch = () => matchMedia('(pointer: coarse)').matches;
@@ -388,9 +388,9 @@ function updateEngine() {
   $('#btnCopyImg').hidden = isTouch();
   $('#engineHint').textContent = app
     ? (web
-      ? "Görsel, bu Chrome'da açık Gemini hesabınla ayrı bir sekmede arka planda oluşturulur (Plus aboneliğin, ek ücret yok). Bitince kendiliğinden buraya gelir; sekme kapanır."
+      ? "Görsel, bu Chrome'da açık Gemini hesabınla ayrı bir sekmede arka planda oluşturulur; ek ücret yok (ücretsiz hesapta da çalışır, Plus'ta günlük sınır daha yüksek). Bitince kendiliğinden buraya gelir; sekme kapanır."
       : isTouch()
-      ? "İstem ve referans görseller Gemini uygulamana gider (Plus aboneliğin, ek ücret yok). Çıkan görselde Paylaş → Fırsat Stüdyosu'nu seç; yazılar ve fiyat otomatik basılır."
+      ? "İstem ve referans görseller Gemini uygulamana gider; ek ücret yok (ücretsiz hesapta da çalışır, Plus'ta günlük sınır daha yüksek). Çıkan görselde Paylaş → Fırsat Stüdyosu'nu seç; yazılar ve fiyat otomatik basılır."
       : "İstem panoya kopyalanır ve Gemini açılır. Çıkan görsele sağ tıklayıp 'Resmi kopyala' de, sonra burada Ctrl+V'ye bas ya da görseli önizlemeye sürükle.")
     : (s.apiKey ? 'Görsel Gemini API ile otomatik üretilir (görsel başına ücretlendirilir).' : "API anahtarı yok: Ayarlar'dan ekle ya da Gemini uygulamasını seç.");
 }
