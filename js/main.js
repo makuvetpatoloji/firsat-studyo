@@ -13,7 +13,7 @@ import { Composer, loadFonts, THEMES } from './composer.js';
 import { normalizeImage, blobToBase64, bitmapOf, makeThumb, blobToDataURL, dataURLToBlob, isImageFile } from './img.js';
 import { shareFiles, copyText, copyImage, downloadBlob, canShareFiles } from './share.js';
 
-const APP_VERSION = '1.9.1';
+const APP_VERSION = '1.9.2';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const isTouch = () => matchMedia('(pointer: coarse)').matches;

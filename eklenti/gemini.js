@@ -88,7 +88,7 @@
     const r = ed.getBoundingClientRect();
     return adaylar.sort((a, b) => Math.abs(a.getBoundingClientRect().bottom - r.bottom) - Math.abs(b.getBoundingClientRect().bottom - r.bottom))[0];
   }
-  const etkin = (b) => !!b && !b.disabled && b.getAttribute('aria-disabled') !== 'true';
+  const etkin = (b) => !!b && !b.disabled && b.getAttribute('aria-disabled') !== 'true' && !b.classList.contains('mat-mdc-button-disabled');
   const uretiyor = () => [...document.querySelectorAll(DURDUR)].some(gorunur);
   const onizlemeSayisi = () => [...document.querySelectorAll(ONIZLEME)].filter((e) => !e.closest('user-query, .user-query, #firsat-gemini')).length;
   const sonSorgu = () => { const q = document.querySelectorAll('user-query'); return q.length ? q[q.length - 1] : null; };
@@ -139,6 +139,37 @@
     }
   }
   const kapali = (b) => b.disabled || b.getAttribute('aria-disabled') === 'true' || b.classList.contains('disabled');
+  // Gönder düğmesine gerçek bir tıklama gibi: işaretçi ve fare olayları, sonra click
+  function tikla(el) {
+    const r = el.getBoundingClientRect();
+    const o = { bubbles: true, cancelable: true, composed: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, button: 0 };
+    const isaretci = { ...o, pointerId: 1, pointerType: 'mouse', isPrimary: true };
+    el.dispatchEvent(new PointerEvent('pointerdown', { ...isaretci, buttons: 1 }));
+    el.dispatchEvent(new MouseEvent('mousedown', { ...o, buttons: 1 }));
+    el.dispatchEvent(new PointerEvent('pointerup', isaretci));
+    el.dispatchEvent(new MouseEvent('mouseup', o));
+    el.click();
+  }
+  function enterBas(ed) {
+    ed.focus(); sonaGit(ed);
+    const o = { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true, composed: true };
+    ed.dispatchEvent(new KeyboardEvent('keydown', o));
+    ed.dispatchEvent(new KeyboardEvent('keyup', o));
+  }
+  // Referans görseller yüklenirken yazı kutusunun çevresinde ilerleme göstergesi döner
+  const YUKLEME = 'input-area-v2 [role="progressbar"], input-area-v2 mat-progress-spinner, input-area-v2 mat-spinner, input-area-v2 .mat-mdc-progress-spinner, uploader-file-preview [role="progressbar"]';
+  const yukleniyor = () => [...document.querySelectorAll(YUKLEME)].some(gorunur);
+  async function yuklemeBitsin() {
+    if (!yukleniyor()) return;
+    kayit.push('yükleme bekleniyor');
+    try { await bekleBul(() => !yukleniyor(), 45000, 'x', ''); } catch (e) { if (iptal) throw e; }
+    await bekle(500);
+  }
+  // Gemini'nin alt köşede gösterdiği kısa uyarı (ör. "dosyalar yükleniyor", "sınıra ulaştın")
+  function sayfaBildirimi() {
+    const b = [...document.querySelectorAll('mat-snack-bar-container, simple-snack-bar, .mat-mdc-snack-bar-label, [role="alert"]')].filter((e) => gorunur(e) && !e.closest('#firsat-gemini')).pop();
+    return b ? yazisi(b).replace(/\s+/g, ' ').slice(0, 160) : '';
+  }
 
   function teshis() {
     const kisa = (el) => (el && el.tagName ? `${el.tagName.toLowerCase()}.${String(el.className || '').split(' ').filter(Boolean).slice(0, 2).join('.')}` : '-');
@@ -154,6 +185,9 @@
       adimlar: kayit.slice(-14),
       editorler: editorAdaylari().map((e) => `${kisa(e)}|${e.isConnected ? 'bağlı' : 'kopuk'}|${editorGorunur(e) ? 'görünür' : 'gizli'}|${harf(icerik(e)).length}`),
       menuAcik: menuAcik(),
+      gonderDugmesi: (() => { const b = gonderBul(editorBul()); return b ? `${b.getAttribute('aria-label') || ''}|${etkin(b) ? 'açık' : 'kapalı'}|${String(b.className || '').split(' ').filter((c) => /disabled|send|stop/i.test(c)).join('.')}` : 'yok'; })(),
+      yukleniyor: yukleniyor(),
+      bildirim: sayfaBildirimi(),
       pencere: !!document.querySelector('mat-dialog-container'),
       onizleme: onizlemeSayisi(),
       googleGorsel: sonucGorselleri().length,
@@ -309,16 +343,33 @@
     if (onizlemeSayisi() === ilk) throw new IsHatasi('gorsel-eklenemedi', 'Referans görseller Gemini\'ye eklenemedi.');
   }
   async function gonder() {
-    // Görseller yüklenirken Gönder düğmesi kapalıdır; açılmasını bekle
-    const btn = await bekleBul(() => { const b = gonderBul(editorBul()); return etkin(b) ? b : null; }, 60000, 'gonder-yok', 'Gemini\'nin Gönder düğmesi bulunamadı ya da açılmadı.');
-    const once = document.querySelectorAll('user-query').length;
-    btn.click();
-    const gitti = () => { const e = editorBul(); return uretiyor() || document.querySelectorAll('user-query').length > once || (!!e && harf(icerik(e)).length < 5); };
-    try { await bekleBul(gitti, 6000, 'x', ''); return; } catch (e) { if (iptal) throw e; }
-    // Yedek: Enter
-    const ed = editorBul();
-    if (ed) { ed.focus(); ed.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true })); }
-    await bekleBul(gitti, 6000, 'gonderilemedi', 'İstem Gemini\'ye gönderilemedi.');
+    await yuklemeBitsin();
+    const sayac = () => document.querySelectorAll('user-query').length;
+    const once = sayac();
+    const gitti = () => { const e = editorBul(); return uretiyor() || sayac() > once || (!!e && harf(icerik(e)).length < 5); };
+    const dene = async (sure) => { try { await bekleBul(gitti, sure, 'x', ''); return true; } catch (e) { if (iptal) throw e; return false; } };
+    for (let tur = 1; tur <= 2; tur++) {
+      // Görseller yüklenirken Gönder düğmesi kapalı olabilir; açılmasını bekle
+      const btn = await bekleBul(() => { const b = gonderBul(editorBul()); return etkin(b) ? b : null; }, 60000, 'gonder-yok', 'Gemini\'nin Gönder düğmesi bulunamadı ya da açılmadı.');
+      const gizli = document.visibilityState === 'hidden';
+      tikla(btn);
+      if (await dene(4000)) { kayit.push(`gönderildi: tık${gizli ? ', arka sekme' : ''}`); return; }
+      if (gizli && tur === 1) {
+        // Arka sekmede Gemini gönderimi bekletebiliyor: sekmeyi öne al; bekleyen gönderim giderse yeniden basma
+        kayit.push(`gönder 1: arka sekmede gitmedi${sayfaBildirimi() ? ' (uyarı: ' + sayfaBildirimi().slice(0, 50) + ')' : ''}`);
+        ilerleme('gonder', 'Gemini arka planda göndermedi; sekmesi öne alınıp gönderiliyor…');
+        await chrome.runtime.sendMessage({ type: 'gemini-goster', id: is.id, neden: 'gonder' }).catch(() => {});
+        try { await bekleBul(() => document.visibilityState === 'visible', 8000, 'x', ''); } catch (e) { if (iptal) throw e; }
+        if (await dene(2000)) { kayit.push('gönderildi: sekme öne gelince'); return; }
+        continue;
+      }
+      const ed = editorBul();
+      if (ed) enterBas(ed);
+      if (await dene(3000)) { kayit.push(`gönderildi: Enter${gizli ? ', arka sekme' : ''}`); return; }
+      kayit.push(`gönder ${tur}: gitmedi (${document.visibilityState}${sayfaBildirimi() ? ', uyarı: ' + sayfaBildirimi().slice(0, 50) : ''})`);
+      break;
+    }
+    throw new IsHatasi('gonderilemedi', 'İstem ve görseller Gemini\'de hazır ama gönderim gitmedi: Gönder düğmesine sen bas.');
   }
   // İlk mesajdan sonra adres /app/<sohbet> olur; eklenti bu sohbeti saklar, sonraki görseller de buraya yazılır
   async function sohbetiBildir(gecikme, deneme = 60) {

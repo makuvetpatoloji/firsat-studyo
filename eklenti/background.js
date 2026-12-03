@@ -269,7 +269,9 @@ async function gGoster(tabId) {
   await gIsYaz(tabId, k);
   try {
     const t = await chrome.tabs.update(tabId, { active: true });
-    await chrome.windows.update(t.windowId, { focused: true, state: 'normal' });
+    // Simge durumundaysa aç; büyütülmüş pencereyi küçültme
+    const w = await chrome.windows.get(t.windowId);
+    await chrome.windows.update(t.windowId, w.state === 'minimized' ? { focused: true, state: 'normal' } : { focused: true });
   } catch (e) { /* sekme kapanmış */ }
 }
 async function gDurum(tabId, m) {

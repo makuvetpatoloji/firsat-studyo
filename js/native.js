@@ -10,7 +10,7 @@ export class ReaderError extends Error {
 export const extVersion = () => document.documentElement.dataset.firsatOkuyucu || '';
 export const hasExtension = () => !!extVersion();
 // İndirme sayfasındaki zip'in sürümü
-export const EXT_LATEST = '1.3.0';
+export const EXT_LATEST = '1.3.1';
 // Gemini web üzerinden arka planda görsel üretimi 1.2.0 ile geldi
 export const extCanGemini = () => hasExtension() && extAtLeast('1.2.0');
 export function extAtLeast(min) {
