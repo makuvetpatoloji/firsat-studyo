@@ -33,6 +33,8 @@ Adresi arkadaşına gönder. Arkadaşın kurduktan sonra adresi değiştirme: fa
 
 ## 5. PC'de günlük kullanım
 
+Bilgisayarda düzenleme ekranı tek sayfadır: Ürün, Fiyat, Ek satırlar ve Görsel yan yana pencerelerdir, önizleme sağda hep görünür. Her pencere kendi içinde aşağı kayar. Ekrana sığmayan pencere kenarda yarım görünür; kenardaki okla, Shift+fare tekerleğiyle, dokunmatik yüzeyde iki parmakla ya da görünen kısmına tıklayarak içeri kayar. Telefonda bölümler eskisi gibi alt altadır.
+
 1. Linki yapıştır (sayfanın herhangi bir yerinde Ctrl+V de çalışır). Ad anında gelir, ayrıntılar arka planda dolar; fiyatları kontrol et.
 2. **Gemini'de oluştur:** istem kopyalanır ve gemini.google.com açılır. İstemi yapıştır, "Referansları indir" ile inen ürün fotoğraflarını ekle, gönder.
 3. Çıkan görsele sağ tık → **Resmi kopyala** → uygulamada **Ctrl+V** (ya da görseli önizlemeye sürükle).

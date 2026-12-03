@@ -101,8 +101,52 @@ p { text-wrap: pretty; }
 }
 @media (max-width: 979px) {
   body[data-pane="edit"] .preview { display: none; }
-  body[data-pane="preview"] .editor { display: none; }
+  body[data-pane="preview"] .editor-wrap { display: none; }
   .desk-only { display: none !important; }
+}
+.editor-wrap { position: relative; min-width: 0; }
+
+/* Bilgisayar: tek ekran, yan yana kayar pencereler. Sayfa kaymaz; her pencere kendi içinde kayar,
+   sığmayan pencereler yana kaydırılır; önizleme sağda kendi penceresinde hep görünür. */
+@media (min-width: 980px) {
+  body { height: 100dvh; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+  .topbar { flex: none; }
+  .studio { flex: 1; min-height: 0; width: 100%; max-width: none; margin: 0; grid-template-columns: minmax(0, 1fr) clamp(380px, 30vw, 500px); gap: 18px; padding: 16px 22px 18px; align-items: stretch; }
+  .editor-wrap { min-height: 0; container-type: inline-size; }
+  .editor { position: relative; height: 100%; display: flex; align-items: stretch; gap: 14px; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x proximity; overscroll-behavior-x: contain; scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; padding-bottom: 8px; }
+  .studio .editor > .block, .studio .editor > .block:first-of-type { flex: 0 0 var(--win-w, 360px); height: 100%; min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; scroll-snap-align: start; margin: 0; padding: 0 18px 18px; border: 1px solid var(--line); border-radius: var(--r3); background: var(--ink-2); scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
+  .editor > .block > h2 { position: sticky; top: 0; z-index: 3; margin: 0 -18px 14px; padding: 14px 18px 12px; font-size: 19px; background: var(--ink-2); border-bottom: 1px solid var(--line); }
+  .editor > .setup { flex: 0 0 300px; align-self: flex-start; margin: 0; scroll-snap-align: start; }
+  /* Sığmayan pencereler kenarda solar */
+  .editor-wrap[data-r] .editor { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 56px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 56px), transparent); }
+  .editor-wrap[data-l] .editor { -webkit-mask-image: linear-gradient(90deg, transparent, #000 56px); mask-image: linear-gradient(90deg, transparent, #000 56px); }
+  .editor-wrap[data-l][data-r] .editor { -webkit-mask-image: linear-gradient(90deg, transparent, #000 56px, #000 calc(100% - 56px), transparent); mask-image: linear-gradient(90deg, transparent, #000 56px, #000 calc(100% - 56px), transparent); }
+  .win-nav { position: absolute; top: 50%; z-index: 5; width: 44px; height: 44px; margin-top: -22px; display: grid; place-items: center; padding: 0; border-radius: 50%; border: 1px solid var(--line-2); background: var(--ink-3); color: var(--paper); cursor: pointer; box-shadow: 0 6px 20px rgba(0, 0, 0, .35); transition: background-color .15s, border-color .15s; }
+  .win-nav:hover { background: var(--line); border-color: var(--mute); }
+  .win-nav .ic { width: 22px; height: 22px; stroke-width: 2.2; }
+  .win-nav.prev { left: -6px; }
+  .win-nav.prev .ic { transform: rotate(90deg); }
+  .win-nav.next { right: -6px; }
+  .win-nav.next .ic { transform: rotate(-90deg); }
+  .preview { position: static; top: auto; min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; padding: 16px; border: 1px solid var(--line); border-radius: var(--r3); background: var(--ink-2); scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
+  .preview .bubble { background: var(--ink); }
+}
+/* Pencere genişliği alana göre: tam sığanlar tam görünür, sıradakinin yalnızca kenarı görünür; çok geniş ekranda dördü birden sığar.
+   Pencere 380 pikselden daraltılmaz; telefon ekranından dar olunca alanlar sıkışıyor. */
+@container (min-width: 0px) { .editor { --win-w: min(600px, calc((100cqw - 14px) / 1.15)); } }
+@container (min-width: 834px) { .editor { --win-w: calc((100cqw - 28px) / 2.12); } }
+@container (min-width: 1228px) { .editor { --win-w: calc((100cqw - 42px) / 3.12); } }
+@container (min-width: 1562px) { .editor { --win-w: calc((100cqw - 42px) / 4); } }
+/* Pencerenin içi: büyük fiyat pencere genişliğine göre, yan yana iki seçim dar pencerede alt alta */
+@media (min-width: 980px) {
+  .studio .editor > .block { container: win / inline-size; }
+  .studio .pt-now input { font-size: clamp(34px, calc((100cqi - 194px) / 4.7), 58px); }
+}
+@container win (max-width: 540px) { .grid-2.stack-sm { grid-template-columns: 1fr; } }
+@container win (max-width: 348px) { .grid-2 { grid-template-columns: 1fr; } }
+/* Windows'ta yüklü uygulama: başlık çubuğu sayfanın üstünde durur */
+@media (display-mode: window-controls-overlay) and (min-width: 980px) {
+  .studio { padding-top: calc(env(titlebar-area-height, 40px) + 12px); }
 }
 
 .block { padding: 22px 0 8px; border-top: 1px solid var(--line); }
@@ -365,16 +409,16 @@ dialog.sheet[open] { display: flex; flex-direction: column; }
 .set h3 { margin: 0 0 10px; font-size: 18px; font-weight: 800; font-stretch: 106%; }
 .set h4 { margin: 14px 0 4px; font-size: 15.5px; font-weight: 750; }
 /* Ayarlar: kayar sekmeler + kartlar */
-.tabs { position: relative; flex: none; display: flex; gap: 2px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; padding: 8px 14px; border-bottom: 1px solid var(--line); }
-.tabs::-webkit-scrollbar { display: none; }
+.slide-tabs { position: relative; flex: none; display: flex; gap: 2px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; padding: 8px 14px; border-bottom: 1px solid var(--line); }
+.slide-tabs::-webkit-scrollbar { display: none; }
 /* Sığmayan sekmeler kenarda solarak "kaydır, devamı var" der */
-.tabs[data-r] { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 44px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 44px), transparent); }
-.tabs[data-l] { -webkit-mask-image: linear-gradient(90deg, transparent, #000 44px); mask-image: linear-gradient(90deg, transparent, #000 44px); }
-.tabs[data-l][data-r] { -webkit-mask-image: linear-gradient(90deg, transparent, #000 44px, #000 calc(100% - 44px), transparent); mask-image: linear-gradient(90deg, transparent, #000 44px, #000 calc(100% - 44px), transparent); }
-.tabs [role="tab"] { position: relative; flex: none; min-height: 42px; padding: 0 17px; border: 0; border-radius: 999px; background: none; color: var(--mute); font: inherit; font-size: 15px; font-weight: 720; font-stretch: 104%; white-space: nowrap; cursor: pointer; transition: color .2s; -webkit-tap-highlight-color: transparent; }
-@media (hover: hover) { .tabs [role="tab"]:hover { color: var(--paper); } }
-.tabs [role="tab"][aria-selected="true"] { color: var(--tag); }
-.tabs [role="tab"]:focus-visible { outline: 2px solid var(--tag); outline-offset: -2px; }
+.slide-tabs[data-r] { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 44px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 44px), transparent); }
+.slide-tabs[data-l] { -webkit-mask-image: linear-gradient(90deg, transparent, #000 44px); mask-image: linear-gradient(90deg, transparent, #000 44px); }
+.slide-tabs[data-l][data-r] { -webkit-mask-image: linear-gradient(90deg, transparent, #000 44px, #000 calc(100% - 44px), transparent); mask-image: linear-gradient(90deg, transparent, #000 44px, #000 calc(100% - 44px), transparent); }
+.slide-tabs [role="tab"] { position: relative; flex: none; min-height: 42px; padding: 0 17px; border: 0; border-radius: 999px; background: none; color: var(--mute); font: inherit; font-size: 15px; font-weight: 720; font-stretch: 104%; white-space: nowrap; cursor: pointer; transition: color .2s; -webkit-tap-highlight-color: transparent; }
+@media (hover: hover) { .slide-tabs [role="tab"]:hover { color: var(--paper); } }
+.slide-tabs [role="tab"][aria-selected="true"] { color: var(--tag); }
+.slide-tabs [role="tab"]:focus-visible { outline: 2px solid var(--tag); outline-offset: -2px; }
 .tabs-ink { position: absolute; top: 8px; left: 0; height: 42px; width: 0; border-radius: 999px; background: rgba(255, 198, 41, .14); box-shadow: inset 0 0 0 1px rgba(255, 198, 41, .42); pointer-events: none; transition: transform .32s cubic-bezier(.2, .8, .2, 1), width .32s cubic-bezier(.2, .8, .2, 1); }
 .tabs-ink.moving { transition: none; }
 .tab-track { flex: 1; min-height: 0; display: flex; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; scrollbar-width: none; }
@@ -389,7 +433,7 @@ dialog.sheet[open] { display: flex; flex-direction: column; }
 .settings .reader-card .hint { margin-bottom: 10px; }
 .settings details.adv > summary { margin-bottom: 0; }
 .settings details.adv[open] > summary { margin-bottom: 12px; }
-@media (prefers-reduced-motion: reduce) { .tabs-ink, .tabs [role="tab"] { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .tabs-ink, .slide-tabs [role="tab"] { transition: none; } }
 .store-set { border: 1px solid var(--line); border-radius: var(--r2); margin-bottom: 8px; }
 .store-set > summary { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 14px; cursor: pointer; font-weight: 700; }
 .store-set > summary .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--c); }

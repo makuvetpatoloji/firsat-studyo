@@ -13,7 +13,7 @@ import { Composer, loadFonts, THEMES } from './composer.js';
 import { normalizeImage, blobToBase64, bitmapOf, makeThumb, blobToDataURL, dataURLToBlob, isImageFile } from './img.js';
 import { shareFiles, copyText, copyImage, downloadBlob, canShareFiles } from './share.js';
 
-const APP_VERSION = '1.8.0';
+const APP_VERSION = '1.9.0';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const isTouch = () => matchMedia('(pointer: coarse)').matches;
@@ -347,6 +347,28 @@ function updateStamp() {
   } else { st.hidden = true; st.dataset.v = ''; }
   const autoOpt = $('#fLabel option[value="auto"]');
   if (autoOpt) autoOpt.textContent = `Otomatik (${autoLabel(pct)})`;
+  fitPrice();
+}
+// Büyük fiyat etikete sığmazsa yazısı küçülür: dar pencerede ya da küçük telefonda rakamlar kesilmez
+const FIELD_SIZING = !!globalThis.CSS?.supports?.('field-sizing', 'content');
+function fitPrice() {
+  const inp = $('#fPrice');
+  if (!FIELD_SIZING || !inp?.offsetParent) return;
+  inp.style.fontSize = '';
+  let size = parseFloat(getComputedStyle(inp).fontSize);
+  while (inp.scrollWidth > inp.clientWidth + 1 && size > 22) {
+    size -= 2;
+    inp.style.fontSize = `${size}px`;
+  }
+}
+function setupPriceFit() {
+  let w0 = 0;
+  new ResizeObserver(([e]) => {
+    const w = Math.round(e.contentRect.width);
+    if (w === w0) return;
+    w0 = w;
+    if (w) fitPrice();
+  }).observe($('.pricetag'));
 }
 function updateMarket() {
   const p = state.post;
@@ -445,8 +467,11 @@ function updateSources() {
   box.replaceChildren(...kids);
 }
 function updateSetupCard() {
-  const s = state.settings;
-  $('#setupCard').hidden = !!s.setupDismissed;
+  const card = $('#setupCard'), gizli = !!state.settings.setupDismissed;
+  if (card.hidden === gizli) return;
+  card.hidden = gizli;
+  // Bilgisayarda kart pencere şeridinin başına eklenir; şerit kartı soldan dışarıda bırakmasın
+  if (!gizli) $('#editor').scrollLeft = 0;
 }
 
 // Görsel üstü etiketler kapalıyken bile kaç tanesinin görselde olduğu görünsün
@@ -1434,6 +1459,51 @@ function renderStoreSettings() {
     ]);
   }));
 }
+// Bilgisayar: yan yana pencereler. Oklar bir pencere kaydırır; kenarda daha pencere varsa ok ve solma görünür.
+function setupWindowStrip() {
+  const strip = $('#editor'), wrap = $('#editorWrap'), prev = $('#winPrev'), next = $('#winNext');
+  const desk = matchMedia('(min-width: 980px)');
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+  const wins = () => [...strip.children].filter((el) => el.offsetParent !== null);
+  function edges() {
+    const max = strip.scrollWidth - strip.clientWidth;
+    const on = desk.matches && max > 4;
+    const l = on && strip.scrollLeft > 4, r = on && strip.scrollLeft < max - 4;
+    wrap.toggleAttribute('data-l', l); wrap.toggleAttribute('data-r', r);
+    prev.hidden = !l; next.hidden = !r;
+  }
+  function step(dir) {
+    const x = strip.scrollLeft, list = wins();
+    const hedef = dir > 0 ? list.find((w) => w.offsetLeft > x + 8) : [...list].reverse().find((w) => w.offsetLeft < x - 8);
+    strip.scrollTo({ left: hedef ? hedef.offsetLeft : (dir > 0 ? strip.scrollWidth : 0), behavior: reduce.matches ? 'auto' : 'smooth' });
+  }
+  prev.addEventListener('click', () => step(-1));
+  next.addEventListener('click', () => step(1));
+  const pencereOf = (t) => (desk.matches && t?.closest ? t.closest('#editor > *') : null);
+  function goster(win) {
+    const x = strip.scrollLeft, sol = win.offsetLeft, sag = sol + win.offsetWidth;
+    if (sol >= x - 1 && sag <= x + strip.clientWidth + 1) return;
+    strip.scrollTo({ left: sol, behavior: reduce.matches ? 'auto' : 'smooth' });
+  }
+  const azGorunur = (win) => {
+    const x = strip.scrollLeft;
+    return Math.min(win.offsetLeft + win.offsetWidth, x + strip.clientWidth) - Math.max(win.offsetLeft, x) < win.offsetWidth / 2;
+  };
+  // Kenarda azıcık görünen pencereye tıklamak onu içeri kaydırır; içindeki bir düğmeye yanlışlıkla basılmaz
+  strip.addEventListener('mousedown', (e) => { const w = pencereOf(e.target); if (w && azGorunur(w)) e.preventDefault(); }, true);
+  strip.addEventListener('click', (e) => {
+    const w = pencereOf(e.target);
+    if (!w || !azGorunur(w)) return;
+    e.preventDefault(); e.stopPropagation();
+    goster(w);
+  }, true);
+  // Tab ile ya da kodla yarım görünen penceredeki bir alana gelinince o pencere tam görünür olur
+  strip.addEventListener('focusin', (e) => { const w = pencereOf(e.target); if (w) requestAnimationFrame(() => goster(w)); });
+  strip.addEventListener('scroll', edges, { passive: true });
+  new ResizeObserver(edges).observe(strip);
+  desk.addEventListener('change', edges);
+  edges();
+}
 function openSettings(section) {
   const s = state.settings;
   $('#sKey').value = s.apiKey;
@@ -1822,6 +1892,8 @@ function bindEvents() {
   // Üst çubuk
   $('#btnNew').addEventListener('click', newPostFlow);
   $('#btnHistory').addEventListener('click', openHistory);
+  setupWindowStrip();
+  setupPriceFit();
   state.setTabs = setupSlideTabs({ tablist: $('#setTabs'), track: $('#setTrack'), onChange: (t) => { state.settingsTab = t; } });
   $('#btnSettings').addEventListener('click', () => openSettings());
   $$('[data-open-settings]').forEach((b) => b.addEventListener('click', () => openSettings(b.dataset.openSettings)));
@@ -1885,7 +1957,7 @@ function bindEvents() {
   const bindPrice = (id, key) => {
     const inp = $(id);
     inp.addEventListener('input', () => { state.post[key] = parsePrice(inp.value); if (key === 'price') state.post.priceSrc = 'user'; updateStamp(); updateMarket(); changed(); });
-    inp.addEventListener('blur', () => { const n = state.post[key]; inp.value = n ? fmtPrice(n) : ''; });
+    inp.addEventListener('blur', () => { const n = state.post[key]; inp.value = n ? fmtPrice(n) : ''; if (key === 'price') fitPrice(); });
   };
   bindPrice('#fPrice', 'price');
   bindPrice('#fOld', 'old');

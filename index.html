@@ -58,6 +58,9 @@
 </header>
 
 <main class="studio">
+  <div class="editor-wrap" id="editorWrap">
+  <button class="win-nav prev desk-only" id="winPrev" type="button" aria-label="Önceki pencere" hidden><svg class="ic" aria-hidden="true"><use href="#i-chev"/></svg></button>
+  <button class="win-nav next desk-only" id="winNext" type="button" aria-label="Sonraki pencere" hidden><svg class="ic" aria-hidden="true"><use href="#i-chev"/></svg></button>
   <section class="editor" id="editor" aria-label="Paylaşım bilgileri">
     <div class="setup" id="setupCard" hidden>
       <p><strong>İlk kurulum, bir kez:</strong> İstersen Ayarlar'dan mağaza logolarını ekle. Görseller kendi Gemini hesabınla oluşturulur (ücretsiz hesap da olur, Plus'ta günlük sınır daha yüksek); linkten otomatik doldurma için ücretsiz bir Gemini API anahtarı da ekleyebilirsin.</p>
@@ -263,6 +266,7 @@
       </div>
     </section>
   </section>
+  </div>
 
   <aside class="preview" id="preview" aria-label="Önizleme">
     <button class="btn primary big desk-only" data-action="primary" type="button"><svg class="ic" aria-hidden="true"><use href="#i-bolt"/></svg><span class="cta-text">Tek tıkla hazırla</span></button>
@@ -321,7 +325,7 @@
     <h2 id="hSettings">Ayarlar</h2>
     <button class="icon-btn" type="button" data-close aria-label="Kapat"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button>
   </header>
-  <div class="tabs" role="tablist" aria-label="Ayar bölümleri" id="setTabs">
+  <div class="slide-tabs" role="tablist" aria-label="Ayar bölümleri" id="setTabs">
     <span class="tabs-ink" aria-hidden="true"></span>
     <button type="button" role="tab" id="tab-gorsel" aria-controls="pane-gorsel" data-tab="gorsel">Görsel</button>
     <button type="button" role="tab" id="tab-metin" aria-controls="pane-metin" data-tab="metin">Metin</button>
