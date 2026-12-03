@@ -2,7 +2,7 @@
 import { setupSlideTabs } from './tabs.js';
 import { kvGet, kvSet, histPut, histAll, histDel, histPrune, sharedTake } from './db.js';
 import { STORE_ORDER, STORE_DEFAULTS, SUPPORT_DEFAULT, SUPPORT_MOBILE_DEFAULT, detectStore, isGoogleUrl, convertAffiliate, affiliateStatus } from './stores.js';
-import { parsePrice, fmtPrice, discount, LABELS, autoLabel, splitTitle, guessKind, extractUrl, cleanShareText, nameFromUrl, cleanPageTitle, isProductUrl, uid, debounce, str, slugify, fmtDate, pillText, trLower } from './format.js';
+import { parsePrice, fmtPrice, discount, LABELS, autoLabel, splitTitle, guessKind, extractUrl, cleanShareText, nameFromUrl, cleanPageTitle, isProductUrl, uid, debounce, str, slugify, fmtDate, pillText, trLower, checkOldPrice } from './format.js';
 import { buildCaption, captionHTML, compareLine } from './caption.js';
 import { SCENES, DIMS, dimsFor, optionsFor, pickRecipe, adaptRecipe, recipeSummary } from './style.js';
 import { buildImagePrompt, buildRefinePrompt, buildExtractPrompt, buildCommentsPrompt, buildTitlesPrompt } from './prompts.js';
@@ -13,7 +13,7 @@ import { Composer, loadFonts, THEMES } from './composer.js';
 import { normalizeImage, blobToBase64, bitmapOf, makeThumb, blobToDataURL, dataURLToBlob, isImageFile } from './img.js';
 import { shareFiles, copyText, copyImage, downloadBlob, canShareFiles } from './share.js';
 
-const APP_VERSION = '1.10.0';
+const APP_VERSION = '1.10.1';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const isTouch = () => matchMedia('(pointer: coarse)').matches;
@@ -638,10 +638,10 @@ async function resolveFromLink() {
     if (!got.length && !state.fillTask) showFillNote(closedShortLink(link, p.resolveInfo) && !p.name ? SHOT_HINT() : `Link çözücü ürünü okuyamadı (${resolveSummary(p.resolveInfo)}).`, '');
     const secs = Math.max(1, Math.round((Date.now() - t0) / 1000));
     if (got.length && !state.fillTask) {
-      showFillNote(got.length === 1 && got[0].startsWith('Ad (linkten)')
+      showFillNote([got.length === 1 && got[0].startsWith('Ad (linkten)')
         ? `Ürün adı linkten çıkarıldı; mağaza sayfası okunamadı (${resolveSummary(p.resolveInfo)}). Fiyatı yaz.`
-        : `${got.join(', ')} mağaza sayfasından alındı (${secs} sn). Fiyatı kontrol et.`, 'ok');
-    }
+        : `${got.join(', ')} mağaza sayfasından alındı (${secs} sn). Fiyatı kontrol et.`, ...got.notes].join(' '), 'ok');
+    } else if (got.notes.length) state.pendingNotes = { link, notes: got.notes }; // Gemini doldururken: notu o gösterir
     if (r.image && !r.blocked && !LOGO_RE.test(r.image) && (r.urun || isProductUrl(r.url)) && !p.prod.length) {
       const blob = useExt ? await N.extImage(r.image, { signal: ctrl.signal }) : await R.fetchImageVia(s.resolverUrl, r.image, { signal: ctrl.signal });
       if (!stale() && !state.post.prod.length) await addProductImages([blob], { silent: true });
@@ -667,6 +667,18 @@ function resolveSummary(info) {
   try { host = new URL(info.url).hostname.replace(/^www\./, ''); } catch { /* yok */ }
   return `son adres ${host || '?'}${info.status ? `, durum ${info.status}` : ''}`;
 }
+// Okuyucunun Gemini doldururken çıkan notları (aynı link için)
+function takePendingNotes() {
+  const n = state.pendingNotes;
+  state.pendingNotes = null;
+  return n && n.link === state.post.link ? n.notes : [];
+}
+// Şüpheli eski fiyat yazılmaz; kullanıcıya ne bulunduğu ve neden eklenmediği söylenir
+function oldPriceWarning(op, c) {
+  return c.why === 'fiyat-yok'
+    ? `Sayfada eski fiyat ${fmtPrice(op)} TL görünüyor ama güncel fiyat okunamadı; ikisini de kontrol edip elle yaz.`
+    : `Sayfada eski fiyat olarak ${fmtPrice(op)} TL okundu ama bu %${c.pct} indirim demek; yanlış okunmuş olabileceği için eklenmedi. Doğruysa Eski fiyat'a elle yaz.`;
+}
 function applyResolved(r) {
   const p = state.post, s = state.settings;
   const got = [];
@@ -688,7 +700,11 @@ function applyResolved(r) {
   const pr = tryCur && !r.blocked ? parsePrice(r.price) : null;
   if (pr && (!p.price || p.priceSrc === 'ai')) { p.price = pr; p.priceSrc = 'page'; got.push('fiyat'); }
   const op = tryCur && !r.blocked ? parsePrice(r.old) : null;
-  if (op && op > (p.price || 0) && !p.old) { p.old = op; got.push('eski fiyat'); }
+  got.notes = [];
+  if (op && !p.old) {
+    const c = checkOldPrice(p.price, op);
+    if (c.ok) { p.old = op; got.push('eski fiyat'); } else if (c.why !== 'dusuk') got.notes.push(oldPriceWarning(op, c));
+  }
   if (got.length) { syncForm(); maybeAdaptRecipe(); changed(); got[0] = got[0].charAt(0).toUpperCase() + got[0].slice(1); }
   return got;
 }
@@ -1054,7 +1070,10 @@ function applyExtraction(d, source, { auto = false, ms = 0 } = {}) {
     if (!p.price || trust) { p.price = np; p.priceSrc = trust ? 'shot' : 'ai'; }
     else if (p.priceSrc === 'user' && Math.abs(np - p.price) / p.price > 0.01) notes.push(`Sayfada ${fmtPrice(np)} TL görünüyor; senin yazdığın ${fmtPrice(p.price)} TL korundu.`);
   }
-  if (op && op > (p.price || 0) && (!p.old || trust)) p.old = op;
+  if (op && (!p.old || trust)) {
+    const c = checkOldPrice(p.price, op);
+    if (c.ok) p.old = op; else if (c.why !== 'dusuk') notes.push(oldPriceWarning(op, c));
+  }
   if (tk && tk > 1 && tk <= 36 && (!p.taksit || trust)) p.taksit = Math.round(tk);
   if (str(d.gorunum)) p.appearance = str(d.gorunum);
   const sugg = Array.isArray(d.yorumlar) ? d.yorumlar.map(str).filter(Boolean).slice(0, 5) : [];
@@ -1063,7 +1082,7 @@ function applyExtraction(d, source, { auto = false, ms = 0 } = {}) {
   maybeAdaptRecipe();
   changed();
   const took = ms ? ` (${Math.max(1, Math.round(ms / 1000))} sn)` : '';
-  showFillNote([`${source === 'shot' ? 'Bilgiler ekran görüntüsünden dolduruldu' : 'Bilgiler linkten dolduruldu'}${took}.`, 'Fiyatları kontrol et.', ...notes].join(' '), 'ok');
+  showFillNote([`${source === 'shot' ? 'Bilgiler ekran görüntüsünden dolduruldu' : 'Bilgiler linkten dolduruldu'}${took}.`, 'Fiyatları kontrol et.', ...notes, ...takePendingNotes()].join(' '), 'ok');
 }
 const extractAccept = (res) => {
   const d = G.parseJSONLoose(res.text);
@@ -1115,7 +1134,10 @@ async function runFillFromLink({ quiet = false, auto = false } = {}) {
     const rinfo = s.resolverUrl && p.resolveInfo ? ` Link çözücü: ${resolveSummary(p.resolveInfo)}.` : '';
     if (p.nameSrc === 'url' || p.nameSrc === 'share' || p.nameSrc === 'page') {
       // Ad zaten var: hata gibi değil, bilgi notu gibi göster
-      showFillNote(`${why} Ürün adı ${p.nameSrc === 'url' ? 'linkten' : p.nameSrc === 'page' ? 'mağaza sayfasından' : 'paylaşımdan'} alındı; fiyatı yazıp devam edebilirsin.`, '');
+      const ek = takePendingNotes();
+      showFillNote(p.priceSrc === 'page'
+        ? [`${why} Ürün adı ve fiyat${p.old ? 'lar' : ''} mağaza sayfasından alındı; fiyatları kontrol et.`, ...ek].join(' ')
+        : [`${why} Ürün adı ${p.nameSrc === 'url' ? 'linkten' : p.nameSrc === 'page' ? 'mağaza sayfasından' : 'paylaşımdan'} alındı; fiyatı yazıp devam edebilirsin.`, ...ek].join(' '), '');
     } else {
       showFillNote(`${why}${rinfo} Ürün adını elle yaz ya da ürün sayfasının ekran görüntüsüyle "Ekran görüntüsünden doldur"u kullan.`, 'err');
     }
@@ -1676,7 +1698,7 @@ async function applyReaderPayload(d) {
   saveDraft();
   showPane('edit');
   const secs = d.sure ? ` (${Math.max(1, Math.round(d.sure / 1000))} sn)` : '';
-  showFillNote(got.length ? `${got.join(', ')} telefonda okundu${secs}. Fiyatı kontrol et.` : `Okuyucu bu sayfayı okuyamadı${d.hata ? ` (${d.hata})` : ''}. ${SHOT_HINT()}`, got.length ? 'ok' : '');
+  showFillNote(got.length ? [`${got.join(', ')} telefonda okundu${secs}. Fiyatı kontrol et.`, ...(got.notes || [])].join(' ') : `Okuyucu bu sayfayı okuyamadı${d.hata ? ` (${d.hata})` : ''}. ${SHOT_HINT()}`, got.length ? 'ok' : '');
   if (state.settings.apiKey && p.name) autoFill();
 }
 async function speedTest() {

@@ -42,6 +42,12 @@ Bilgisayarda düzenleme ekranı tek sayfadır: Ürün, Fiyat, Ek satırlar ve G�
 
 Kısayol: Ctrl+Enter ana düğmeye basar.
 
+## Fiyat doğruluğu
+
+Okuyucu (Chrome eklentisi 1.4.1, Android okuyucu sitedeki okuyucu.js'i her açılışta yeniden alır) ve Apps Script çözücüsü (sürüm 4) fiyatları yalnızca ürünün kendi fiyat kutusundan okur: Amazon'da `corePriceDisplay_desktop_feature_div` / `corePrice_feature_div` / `apex_desktop` içindeki ödenecek fiyat ve üstü çizili (liste/önerilen) fiyat; Hepsiburada ve n11'de eski fiyat güncel fiyatın kendi kutusunda aranır, başka bir ürünün fiyatını da içeren büyük kutuya çıkılmaz. Sayfadaki öneri, karşılaştırma tablosu ve "birlikte alınanlar" ürünlerinin fiyatları alınmaz (eskiden Amazon'da karşılaştırma tablosundaki başka bir kartın üstü çizili fiyatı eski fiyat sanılabiliyordu). Yapılandırılmış veride `ListPrice` türündeki fiyat eski fiyat sayılır, güncel fiyat sayılmaz.
+
+Uygulama da her kaynaktan (okuyucu, çözücü, Gemini ile linkten ya da ekran görüntüsünden doldurma) gelen eski fiyatı denetler: güncel fiyat yoksa, eski fiyat güncelden düşükse ya da indirim %50'yi aşıyorsa yazmaz ve notta ne okunduğunu ve neden eklenmediğini söyler ("Sayfada eski fiyat olarak 254.900 TL okundu ama bu %76 indirim demek…"). Doğruysa kullanıcı elle yazar.
+
 ## Kısa link okuyucu: Android uygulaması ve Chrome eklentisi
 
 Hepsiburada gibi mağazalar sunucudan gelen okumaları engelliyor. Okuyucu linki senin cihazında, gerçek bir tarayıcı gibi açar; ad, fiyat, eski fiyat ve ürün fotoğrafı gelir. İkisi de Ayarlar → Kısa link okuyucu bölümünden indirilir.

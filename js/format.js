@@ -40,6 +40,16 @@ export function fmtPrice(n) {
   return Math.round(n * 100) % 100 === 0 ? nf0.format(n) : nf2.format(n);
 }
 
+// Otomatik okunan eski fiyat yalnızca makulse yazılır: güncel fiyattan yüksek ve indirim en fazla %50.
+// Daha büyük "indirim" çoğunlukla yanlış okumadır (sayfadaki başka bir ürünün fiyatı, taksit tutarı vb.).
+export const AUTO_OLD_MAX_PCT = 50;
+export function checkOldPrice(price, old) {
+  if (!old || !price) return { ok: false, pct: null, why: !price ? 'fiyat-yok' : 'yok' };
+  if (old <= price) return { ok: false, pct: null, why: 'dusuk' };
+  const oran = (old - price) / old;
+  const pct = Math.round(oran * 100);
+  return oran * 100 > AUTO_OLD_MAX_PCT ? { ok: false, pct, why: 'cok-buyuk' } : { ok: true, pct, why: '' };
+}
 export function discount(price, old) {
   if (!price || !old || old <= price) return null;
   const p = Math.round(((old - price) / old) * 100);

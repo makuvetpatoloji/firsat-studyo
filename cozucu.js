@@ -1,9 +1,9 @@
-// Fırsat Stüdyosu · link çözücü (sürüm 3)
+// Fırsat Stüdyosu · link çözücü (sürüm 4)
 // Bu dosyayı Google Apps Script'teki tek satırlık kod indirip çalıştırır:
 //   function doGet(e) { return eval(UrlFetchApp.fetch('<site>/cozucu.js').getContentText())(e, '<anahtar>'); }
 // Kısa linkleri açar; mağaza sayfasından ürün adı, fiyat ve fotoğraf okur. Güncellemeler buradan kendiliğinden gelir.
 (function (e, ANAHTAR) {
-  var SURUM = 3;
+  var SURUM = 4;
   var UA = {
     masaustu: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
     whatsapp: 'WhatsApp/2.24.6.77 A',
@@ -186,10 +186,14 @@
       var teklif = Array.isArray(urun.offers) ? urun.offers[0] : urun.offers;
       if (teklif && teklif.offers) teklif = Array.isArray(teklif.offers) ? teklif.offers[0] : teklif.offers;
       if (teklif) {
+        var listeTuru = /ListPrice|StrikethroughPrice|SRP|MSRP/i;
+        var ozel = [].concat(teklif.priceSpecification || []).filter(function (x) { return x && x.price != null; });
         var fiyat = teklif.price != null ? teklif.price : teklif.lowPrice;
-        if (fiyat == null && teklif.priceSpecification) fiyat = [].concat(teklif.priceSpecification)[0].price;
+        if (fiyat == null) { var sat = ozel.filter(function (x) { return !listeTuru.test(String(x.priceType || '')); })[0]; if (sat) fiyat = sat.price; }
         o.price = fiyat != null ? String(fiyat) : '';
         o.currency = teklif.priceCurrency || '';
+        var liste = ozel.filter(function (x) { return listeTuru.test(String(x.priceType || '')); })[0];
+        if (liste) o.old = String(liste.price);
       }
       var g = Array.isArray(urun.image) ? urun.image[0] : urun.image;
       o.image = typeof g === 'string' ? g : (g && (g.url || g.contentUrl)) || '';
@@ -205,10 +209,18 @@
     if (/amazon\./i.test(url)) {
       var at = html.match(/id=["']productTitle["'][^>]*>([\s\S]*?)<\/span>/i);
       if (at) { o.title = cevir(at[1].replace(/\s+/g, ' ').trim()); o.urun = true; }
-      var ap = html.match(/class=["'][^"']*\ba-price\b[^"']*["'][^>]*>\s*<span class=["']a-offscreen["']>([^<]+)</i);
-      if (ap && !o.price) o.price = ap[1];
-      var eski = html.match(/a-text-price[^"']*["'][^>]*>\s*<span class=["']a-offscreen["']>([^<]+)</i);
-      if (eski) o.old = eski[1];
+      // Fiyatlar yalnızca ürünün kendi fiyat kutusundan: sayfadaki öneri ve karşılaştırma ürünlerinin fiyatları karışmasın
+      var kutu = '';
+      var kutuAdlari = ['corePriceDisplay_desktop_feature_div', 'corePrice_feature_div', 'corePrice_desktop', 'apex_desktop', 'apex_offerDisplay_desktop'];
+      for (var ki = 0; ki < kutuAdlari.length && !kutu; ki++) kutu = kutuKes(html, kutuAdlari[ki]);
+      if (kutu) {
+        var ap = kutu.match(/class=["'][^"']*\b(?:priceToPay|apexPriceToPay)\b[\s\S]{0,300}?<span class=["']a-offscreen["']>([^<]+)</i)
+          || kutu.match(/class=["']a-price(?![^"']*a-text-price)[^"']*["'][^>]*>\s*<span class=["']a-offscreen["']>([^<]+)</i);
+        if (ap && !o.price) o.price = ap[1];
+        var eski = kutu.match(/data-a-strike=["']true["'][^>]*>\s*<span class=["']a-offscreen["']>([^<]+)</i)
+          || kutu.match(/class=["'][^"']*\bbasisPrice\b[\s\S]{0,400}?<span class=["']a-offscreen["']>([^<]+)</i);
+        o.old = eski ? eski[1] : '';
+      }
       var ai = html.match(/data-old-hires=["'](https:[^"']+)["']/i) || html.match(/"hiRes":"(https:[^"]+)"/);
       if (ai) o.image = ai[1];
     }
@@ -216,6 +228,20 @@
     if (o.image) o.image = tamAdres(cevir(o.image), url);
     if (/logo|favicon|sprite|placeholder|default[-_.]|no[-_]?image|og[-_]?image|share[-_]?image|social|apple-touch|icon[-_.]|\/static\/(img|images|assets)\//i.test(o.image || '')) o.image = '';
     return o;
+  }
+
+  // id'si verilen öğenin HTML'i, kapanış etiketine kadar (iç içe aynı etiketler sayılarak); bulunamazsa ''
+  function kutuKes(html, id) {
+    var m = new RegExp('<([a-z][a-z0-9]*)\\b[^>]*\\bid=["\']' + id + '["\']', 'i').exec(html);
+    if (!m) return '';
+    var etiket = m[1].toLowerCase(), bas = m.index, derin = 0, re = new RegExp('<(/?)' + etiket + '\\b[^>]*>', 'gi'), t;
+    re.lastIndex = bas;
+    while ((t = re.exec(html))) {
+      if (t[1]) { derin--; if (derin === 0) return html.slice(bas, re.lastIndex); }
+      else if (!/\/>$/.test(t[0])) derin++;
+      if (re.lastIndex - bas > 80000) break;
+    }
+    return html.slice(bas, bas + 4000);
   }
 
   function urunBul(d) {

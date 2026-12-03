@@ -64,7 +64,7 @@ export async function fetchImageVia(base, img, opts) {
 }
 export const pingResolver = (base, opts) => call(base, { ping: '1' }, { timeout: 20000, ...opts });
 
-export const SCRIPT_VERSION = 2;
+export const SCRIPT_VERSION = 4;
 // Apps Script'e yapıştırılacak tek satır: tam kodu bu siteden indirip çalıştırır. Tek satır olduğu için telefonda
 // yapıştırırken bozulmaz; çözücü güncellenince Apps Script'te bir şey değiştirmek gerekmez.
 export const CODE_URL = new URL('../cozucu.js', import.meta.url).href;

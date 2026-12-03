@@ -1,4 +1,4 @@
-/* Fırsat Stüdyosu · sayfa okuyucu (sürüm 2)
+/* Fırsat Stüdyosu · sayfa okuyucu (sürüm 3)
  * Açılmış bir ürün sayfasından ad, fiyat, eski fiyat ve fotoğrafı okur.
  * Android uygulaması (gizli WebView) ve Chrome eklentisi (arka plan sekmesi) bunu sayfanın içinde çalıştırır.
  * Kullanım: firsatOku(document, location.href) → { url, title, price, old, currency, image, urun, blocked, ogType }
@@ -35,23 +35,53 @@ function firsatOku(doc, href) {
     if (!teklif && Array.isArray(urun.hasVariant) && urun.hasVariant[0]) teklif = [].concat(urun.hasVariant[0].offers || [])[0];
     if (teklif && teklif.offers) teklif = [].concat(teklif.offers)[0];
     if (teklif) {
+      var listeTuru = /ListPrice|StrikethroughPrice|SRP|MSRP/i;
+      var ozel = [].concat(teklif.priceSpecification || []).filter(function (x) { return x && x.price != null; });
       var f = teklif.price != null ? teklif.price : teklif.lowPrice;
-      if (f == null && teklif.priceSpecification) f = [].concat(teklif.priceSpecification)[0].price;
+      if (f == null) { var sat = ozel.filter(function (x) { return !listeTuru.test(String(x.priceType || '')); })[0]; if (sat) f = sat.price; }
       out.price = f != null ? String(f) : '';
       out.currency = teklif.priceCurrency || '';
+      // Yapılandırılmış veride liste (üstü çizili) fiyatı varsa eski fiyat odur
+      var liste = ozel.filter(function (x) { return listeTuru.test(String(x.priceType || '')); })[0];
+      if (liste) out.old = String(liste.price);
     }
     var g = Array.isArray(urun.image) ? urun.image[0] : urun.image;
     out.image = typeof g === 'string' ? g : (g && (g.url || g.contentUrl)) || '';
   }
 
-  // 2) Mağazaya özel alanlar
+  // 2) Mağazaya özel alanlar.
+  // Fiyatlar yalnızca ürünün kendi fiyat kutusundan okunur: sayfadaki öneri, karşılaştırma ve "birlikte alınanlar"
+  // ürünlerinin fiyatları (ör. başka bir ekran kartının üstü çizili fiyatı) eski fiyat diye alınmasın.
+  // Eski fiyat, güncel fiyatın kendi kutusunda aranır; içinde başka bir ürünün fiyatı da olan büyük kutuya çıkılmaz
+  var yakininda = function (el, secs, seviye, fiyatSec) {
+    for (var p = el ? el.parentElement : null, k = 0; p && k < seviye; p = p.parentElement, k++) {
+      if (fiyatSec && p.querySelectorAll(fiyatSec).length > 1) return null;
+      for (var j = 0; j < secs.length; j++) { var e = p.querySelector(secs[j]); if (e && e !== el && txt(e)) return e; }
+    }
+    return null;
+  };
+  // Güncel fiyat öğesi bulunamadıysa: sayfada yalnızca bir tane eski fiyat öğesi varsa o (birden çoksa öneriler karışmış olabilir)
+  var tekse = function (secs) {
+    var hepsi = [];
+    for (var j = 0; j < secs.length; j++) { try { hepsi = hepsi.concat([].slice.call(doc.querySelectorAll(secs[j]))); } catch (e) { /* geçersiz seçici */ } }
+    hepsi = hepsi.filter(function (e) { return !!txt(e); });
+    return hepsi.length === 1 ? hepsi[0] : null;
+  };
   if (/amazon\./i.test(href)) {
     var at = q('#productTitle');
     if (at && txt(at)) { out.title = txt(at); out.urun = true; }
-    var ap = q('#corePrice_feature_div .a-price .a-offscreen') || q('#corePriceDisplay_desktop_feature_div .a-price .a-offscreen') || q('#apex_desktop .a-price .a-offscreen') || q('.a-price[data-a-color="price"] .a-offscreen') || q('#priceblock_ourprice') || q('#priceblock_dealprice');
+    var kutular = ['#corePriceDisplay_desktop_feature_div', '#corePrice_feature_div', '#corePrice_desktop', '#apex_desktop', '#apex_offerDisplay_desktop', '#corePriceDisplay_mobile_feature_div', '#apex_mobile_feature_div']
+      .map(q).filter(Boolean);
+    var kutuda = function (secs) {
+      for (var k = 0; k < kutular.length; k++) for (var j = 0; j < secs.length; j++) { var e = kutular[k].querySelector(secs[j]); if (e && txt(e)) return e; }
+      return null;
+    };
+    var ap = kutuda(['.priceToPay .a-offscreen', '.apexPriceToPay .a-offscreen', '.a-price[data-a-color="price"] .a-offscreen', '.a-price:not(.a-text-price) .a-offscreen'])
+      || q('#priceblock_dealprice') || q('#priceblock_ourprice') || q('#price_inside_buybox') || q('#newBuyBoxPrice');
     if (ap && txt(ap)) out.price = txt(ap);
-    var ao = q('.a-price.a-text-price[data-a-strike="true"] .a-offscreen') || q('.basisPrice .a-offscreen') || q('#listPrice') || q('.a-text-price .a-offscreen');
-    if (ao && txt(ao)) out.old = txt(ao);
+    var ao = kutuda(['.basisPrice .a-text-price .a-offscreen', '.a-price.a-text-price[data-a-strike="true"] .a-offscreen', '.basisPrice .a-offscreen'])
+      || q('#listPrice') || q('#priceblock_listprice');
+    out.old = ao && txt(ao) ? txt(ao) : '';
     var ai = q('#landingImage') || q('#imgBlkFront') || q('#imgTagWrapperId img');
     if (ai) out.image = ai.getAttribute('data-old-hires') || ai.getAttribute('src') || out.image;
     if (out.price && !out.currency) out.currency = 'TRY';
@@ -60,7 +90,8 @@ function firsatOku(doc, href) {
     if (!out.title && txt(ht)) out.title = txt(ht);
     var hp = q('[data-test-id="price-current-price"]') || q('[data-test-id="default-price"]') || q('#offering-price');
     if (!out.price && txt(hp)) out.price = txt(hp);
-    var ho = q('[data-test-id="price-prev-price"]') || q('[data-test-id="prev-price"]') || q('#originalPrice');
+    var hbEski = ['[data-test-id="price-prev-price"]', '[data-test-id="prev-price"]', '#originalPrice'];
+    var ho = hp ? yakininda(hp, hbEski, 4, '[data-test-id="price-current-price"], [data-test-id="default-price"]') : tekse(hbEski);
     if (txt(ho)) out.old = txt(ho);
   } else if (/n11\.com/i.test(href)) {
     var ni = q('.unf-p-img-box img') || q('.imgObj img') || q('#unf-p-id img') || q('.product-image img');
@@ -69,7 +100,8 @@ function firsatOku(doc, href) {
     if (!out.title && txt(nt)) out.title = txt(nt);
     var np = q('.newPrice ins') || q('.unf-p-summary-price');
     if (!out.price && np) out.price = np.getAttribute('content') || txt(np);
-    var no = q('.oldPrice del') || q('.unf-p-summary-old-price');
+    var n11Eski = ['.oldPrice del', '.unf-p-summary-old-price'];
+    var no = np ? yakininda(np, n11Eski, 4, '.newPrice ins, .unf-p-summary-price') : tekse(n11Eski);
     if (txt(no)) out.old = txt(no);
   }
 
